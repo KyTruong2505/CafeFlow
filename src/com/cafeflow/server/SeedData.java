@@ -33,6 +33,8 @@ public final class SeedData {
                 PasswordUtil.hashPassword("123456"), EnumSet.of(Role.BARISTA), true));
         users.add(new UserAccount("U-05", "thungan", "Thu ngân Thảo",
                 PasswordUtil.hashPassword("123456"), EnumSet.of(Role.CASHIER), true));
+        users.add(new UserAccount("U-06", "thungan2", "Thu ngân Huy",
+                PasswordUtil.hashPassword("123456"), EnumSet.of(Role.CASHIER), true));
 
         List<CafeTable> tables = new ArrayList<>();
         String[] areas = {"Tầng trệt", "Tầng trệt", "Tầng trệt", "Tầng trệt",

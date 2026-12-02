@@ -66,7 +66,7 @@ public class CashierPanel extends JPanel implements ClientContext.StateObserver 
     private final JCheckBox chkCloseImmediately = new JCheckBox("Đóng bàn Trống ngay sau thanh toán", false);
 
     private final JButton btnPay = CafeTheme.primaryButton("Thanh toán & Xuất hóa đơn");
-    private final JButton btnCleanTable = CafeTheme.successButton("Xác nhận đã dọn → Trống");
+    private final JButton btnCleanTable = CafeTheme.successButton("Xác nhận đã dọn (Trống)");
     private final JButton btnPreviewReceipt = CafeTheme.secondaryButton("Xem / In hóa đơn");
     private final JButton btnRefund = CafeTheme.dangerButton("Hoàn tiền / Hủy HĐ (Quản lý)");
 
@@ -158,7 +158,9 @@ public class CashierPanel extends JPanel implements ClientContext.StateObserver 
 
         JPanel summaryRow = new JPanel(new BorderLayout());
         summaryRow.setOpaque(false);
-        lblBillTotal.setFont(new java.awt.Font("Segoe UI", java.awt.Font.BOLD, 18));
+        CafeTheme.styleInput(txtTendered);
+        CafeTheme.styleInput(txtPayNote);
+        lblBillTotal.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 18));
         lblBillTotal.setForeground(CafeTheme.ACCENT_CARAMEL);
         lblChange.setFont(CafeTheme.FONT_BODY_BOLD);
         lblChange.setForeground(CafeTheme.GREEN_FG);

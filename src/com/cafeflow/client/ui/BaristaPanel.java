@@ -147,7 +147,7 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
 
         JPanel left = new JPanel(new GridLayout(3, 1, 2, 2));
         left.setOpaque(false);
-        JLabel metaLbl = new JLabel(String.format("%s  •  Lượt #%d (%s)  •  Nhận lúc %s  •  Bởi %s",
+        JLabel metaLbl = new JLabel(String.format("%s  |  Lượt #%d (%s)  |  Nhận lúc %s  |  %s",
                 o.getTableName(),
                 o.getRoundNumber(),
                 o.getId(),
@@ -156,8 +156,8 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
         metaLbl.setFont(CafeTheme.FONT_SMALL);
         metaLbl.setForeground(CafeTheme.TEXT_MUTED);
 
-        JLabel itemLbl = new JLabel(item.getMenuItemName() + "  × " + item.getQuantity());
-        itemLbl.setFont(new java.awt.Font("Segoe UI", java.awt.Font.BOLD, 16));
+        JLabel itemLbl = new JLabel(item.getMenuItemName() + "  x" + item.getQuantity());
+        itemLbl.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 16));
         itemLbl.setForeground(CafeTheme.ACCENT_ESPRESSO);
 
         String custom = item.getCustomizationSummary();
@@ -173,7 +173,7 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 12));
         right.setOpaque(false);
-        right.add(CafeTheme.createBadge(item.getStatus().getDisplayName(), fg, bg));
+        right.add(CafeTheme.createBadge(item.getStatus().getDisplayName(), fg, bg, true));
 
         if (item.getStatus() == OrderItemStatus.NEW) {
             JButton btnStart = CafeTheme.primaryButton("Bắt đầu pha chế");

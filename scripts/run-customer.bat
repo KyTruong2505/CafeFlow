@@ -6,7 +6,9 @@ if errorlevel 1 (
     popd
     exit /b 1
 )
-set TABLE_CODE=%~1
-if "%TABLE_CODE%"=="" set TABLE_CODE=B01
-java -Dfile.encoding=UTF-8 -cp "out\main" com.cafeflow.client.CafeClientApp --customer=%TABLE_CODE%
+if "%~1"=="" (
+    java -Dfile.encoding=UTF-8 -cp "out\main" com.cafeflow.client.CafeCustomerApp
+) else (
+    java -Dfile.encoding=UTF-8 -cp "out\main" com.cafeflow.client.CafeCustomerApp --table=%~1
+)
 popd

@@ -109,10 +109,28 @@ public class CafeStore {
                 persist();
             } else {
                 applyDatabaseSnapshot(loaded);
+                if (ensureAdditionalSeedUsers()) {
+                    persist();
+                }
             }
         } catch (Exception e) {
             throw new StoreException("PERSIST_LOAD_ERROR", "Không thể tải dữ liệu quán: " + e.getMessage());
         }
+    }
+
+    private boolean ensureAdditionalSeedUsers() {
+        boolean changed = false;
+        if (users.stream().noneMatch(u -> u.getUsername().equalsIgnoreCase("thungan2"))) {
+            users.add(new UserAccount(
+                    nextId("U"),
+                    "thungan2",
+                    "Thu ngân Huy",
+                    PasswordUtil.hashPassword("123456"),
+                    EnumSet.of(Role.CASHIER),
+                    true));
+            changed = true;
+        }
+        return changed;
     }
 
     private void applyDatabaseSnapshot(CafeDatabaseSnapshot db) {
@@ -390,6 +408,14 @@ public class CafeStore {
             CreateOrderRequest req) {
         UserAccount actor = requireRole(authToken, Role.WAITER, Role.MANAGER);
         return createOrderInternal(actor.getId(), actor.getFullName(), actor, requestId, req);
+    }
+
+    public synchronized ArrayList<CafeTable> listTablesForCustomer() {
+        ArrayList<CafeTable> list = new ArrayList<>(tables.size());
+        for (CafeTable t : tables) {
+            list.add(new CafeTable(t.getId(), t.getCode(), t.getName(), t.getArea(), t.getSeats(), t.getStatus(), null));
+        }
+        return list;
     }
 
     public synchronized CustomerJoinResult joinTableAsCustomer(String tableCodeOrId) {

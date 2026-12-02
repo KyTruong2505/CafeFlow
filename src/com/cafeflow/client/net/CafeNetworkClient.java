@@ -1,6 +1,7 @@
 package com.cafeflow.client.net;
 
 import com.cafeflow.common.model.CafeStateSnapshot;
+import com.cafeflow.common.model.CafeTable;
 import com.cafeflow.common.model.CustomerTableSnapshot;
 import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.protocol.ActionType;
@@ -19,7 +20,9 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -133,10 +136,27 @@ public class CafeNetworkClient {
         this.tcpPort = tcpPort;
         this.intentionalClose = false;
         openSocketAndStartReader();
+        return joinTableOnExistingConnection(tableCodeOrId);
+    }
 
+    @SuppressWarnings("unchecked")
+    public List<CafeTable> fetchPublicTables(String host, int tcpPort) throws IOException {
+        if (!connected || !host.equals(this.host) || tcpPort != this.tcpPort) {
+            this.host = host;
+            this.tcpPort = tcpPort;
+            this.intentionalClose = false;
+            openSocketAndStartReader();
+        }
+        ResponsePacket response = send(ActionType.CUSTOMER_LIST_TABLES, UUID.randomUUID().toString(), null);
+        if (!response.isSuccess()) {
+            throw new IOException(response.getMessage());
+        }
+        return new ArrayList<>((List<CafeTable>) response.getData());
+    }
+
+    public CustomerJoinResult joinTableOnExistingConnection(String tableCodeOrId) throws IOException {
         ResponsePacket response = send(ActionType.CUSTOMER_JOIN_TABLE, UUID.randomUUID().toString(), tableCodeOrId);
         if (!response.isSuccess()) {
-            disconnect();
             throw new IOException(response.getMessage());
         }
         CustomerJoinResult result = (CustomerJoinResult) response.getData();
@@ -145,7 +165,7 @@ public class CafeNetworkClient {
         this.currentSnapshot = null;
         this.currentCustomerSnapshot = result.customerSnapshot;
         this.customerMode = true;
-        notifyConnectionState(true, "Khách kết nối TCP " + result.table.getName() + " (" + host + ":" + tcpPort + ")");
+        notifyConnectionState(true, "Đã chọn " + result.table.getName());
         return result;
     }
 

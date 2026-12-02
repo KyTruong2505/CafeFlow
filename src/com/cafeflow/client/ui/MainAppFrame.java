@@ -20,16 +20,16 @@ import java.awt.event.WindowEvent;
 
 public class MainAppFrame extends JFrame implements ClientContext.StateObserver {
     private final ClientContext context;
-    private final JLabel lblConnBadge = CafeTheme.createBadge("● Đã kết nối", CafeTheme.GREEN_FG, CafeTheme.GREEN_BG);
+    private final JLabel lblConnBadge = CafeTheme.createBadge("Đã kết nối", CafeTheme.GREEN_FG, CafeTheme.GREEN_BG, true);
     private final JLabel lblVersion = new JLabel();
-    private final JButton btnSimDrop = CafeTheme.secondaryButton("Mô phỏng rớt mạng");
-    private final JButton btnSyncNow = CafeTheme.caramelButton("Đồng bộ ngay");
+    private final JButton btnSimDrop = CafeTheme.ghostDarkButton("Mô phỏng rớt mạng");
+    private final JButton btnSyncNow = CafeTheme.caramelButton("Đồng bộ");
 
     public MainAppFrame(ClientContext context) {
-        super("CaféFlow POS — " + context.getCurrentUser().getFullName()
+        super("CaféFlow POS - " + context.getCurrentUser().getFullName()
                 + " [" + context.getCurrentUser().getRolesLabel() + "]");
         this.context = context;
-        setSize(1280, 800);
+        setSize(1280, 810);
         setMinimumSize(new java.awt.Dimension(1120, 700));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
@@ -44,15 +44,15 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(CafeTheme.BG_CREAM);
 
-        // Top Navigation & Status Header
+        // Top Header
         JPanel header = new JPanel(new BorderLayout(12, 8));
         header.setBackground(CafeTheme.BG_SIDEBAR);
-        header.setBorder(BorderFactory.createEmptyBorder(10, 16, 10, 16));
+        header.setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 18));
 
         UserAccount user = context.getCurrentUser();
         JPanel leftInfo = new JPanel(new GridLayout(2, 1, 2, 2));
         leftInfo.setOpaque(false);
-        JLabel appTitle = new JLabel("CAFÉFLOW POS  •  " + user.getFullName());
+        JLabel appTitle = new JLabel("CAFÉFLOW POS - " + user.getFullName());
         appTitle.setFont(CafeTheme.FONT_TITLE);
         appTitle.setForeground(Color.WHITE);
         lblVersion.setFont(CafeTheme.FONT_SMALL);
@@ -63,7 +63,7 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         JPanel rightControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
         rightControls.setOpaque(false);
         JLabel roleBadge = CafeTheme.createBadge("Vai trò: " + user.getRolesLabel(),
-                CafeTheme.ACCENT_ESPRESSO, new Color(243, 198, 143));
+                CafeTheme.ACCENT_ESPRESSO, new Color(246, 211, 171));
 
         btnSimDrop.addActionListener(e -> {
             if (context.getNetworkClient().isConnected()) {
@@ -74,7 +74,7 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         });
         btnSyncNow.addActionListener(e -> context.syncNowAsync(this));
 
-        JButton btnSwitchUser = CafeTheme.secondaryButton("Đăng xuất");
+        JButton btnSwitchUser = CafeTheme.ghostDarkButton("Đăng xuất");
         btnSwitchUser.addActionListener(e -> confirmLogoutAndExit(true));
 
         rightControls.add(roleBadge);
@@ -113,7 +113,7 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         }
         NetworkInspectorPanel networkPanel = new NetworkInspectorPanel(context);
         context.addObserver(networkPanel);
-        tabs.addTab("Giám sát Mạng (Lập trình mạng)", networkPanel);
+        tabs.addTab("Giám sát Mạng", networkPanel);
 
         root.add(header, BorderLayout.NORTH);
         root.add(tabs, BorderLayout.CENTER);
@@ -127,7 +127,7 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
     private void confirmLogoutAndExit(boolean returnToLogin) {
         int ans = JOptionPane.showConfirmDialog(
                 this,
-                returnToLogin ? "Đăng xuất khỏi tài khoản hiện tại?" : "Thoát ứng dụng CaféFlow?",
+                returnToLogin ? "Đăng xuất khỏi tài khoản hiện tại?" : "Thoát ứng dụng CaféFlow POS?",
                 "Xác nhận",
                 JOptionPane.YES_NO_OPTION);
         if (ans != JOptionPane.YES_OPTION) {
@@ -147,7 +147,7 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         if (snapshot == null) {
             return;
         }
-        lblVersion.setText(String.format("Server: %s:%d  |  Phiên bản dữ liệu: v%d  |  Tổng đơn: %d",
+        lblVersion.setText(String.format("Server: %s:%d | Phiên bản dữ liệu: v%d | Tổng đơn: %d",
                 context.getNetworkClient().getHost(),
                 context.getNetworkClient().getTcpPort(),
                 snapshot.getStateVersion(),
@@ -157,12 +157,12 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
     @Override
     public void onConnectionStatusChanged(boolean connected, String message) {
         if (connected) {
-            lblConnBadge.setText("● TCP Đã kết nối");
+            lblConnBadge.setText("TCP Đã kết nối");
             lblConnBadge.setForeground(CafeTheme.GREEN_FG);
             lblConnBadge.setBackground(CafeTheme.GREEN_BG);
             btnSimDrop.setText("Mô phỏng rớt mạng");
         } else {
-            lblConnBadge.setText("● Mất kết nối");
+            lblConnBadge.setText("Mất kết nối");
             lblConnBadge.setForeground(CafeTheme.RED_FG);
             lblConnBadge.setBackground(CafeTheme.RED_BG);
             btnSimDrop.setText("Kết nối lại ngay");

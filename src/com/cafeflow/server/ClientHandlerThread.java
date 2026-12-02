@@ -199,6 +199,10 @@ public class ClientHandlerThread extends Thread {
                     response = ResponsePacket.ok(corrId, reqId, false, "OK",
                             engine.buildMonitorSnapshot(), store.getStateVersion());
                 }
+                case CUSTOMER_LIST_TABLES -> {
+                    var list = store.listTablesForCustomer();
+                    response = ResponsePacket.ok(corrId, reqId, false, "OK", list, store.getStateVersion());
+                }
                 case CUSTOMER_JOIN_TABLE -> {
                     String tableCodeOrId = (String) req.getPayload();
                     CustomerJoinResult join = store.joinTableAsCustomer(tableCodeOrId);

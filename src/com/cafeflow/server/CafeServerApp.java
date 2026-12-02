@@ -13,6 +13,7 @@ import java.nio.file.Path;
  */
 public class CafeServerApp {
     public static void main(String[] args) throws Exception {
+        CafeTheme.ensureUtf8Console();
         boolean noGui = false;
         int tcpPort = NetworkConstants.DEFAULT_TCP_PORT;
         int rmiPort = NetworkConstants.DEFAULT_RMI_PORT;

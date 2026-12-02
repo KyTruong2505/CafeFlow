@@ -41,6 +41,7 @@ public final class CafeStoreTest {
         runner.run("CafeStore guarantees idempotency for duplicate and conflicting requestIds", CafeStoreTest::testIdempotency);
         runner.run("CafeStore processes cash/transfer payments, refund, and excludes unpaid/refunded from report", CafeStoreTest::testPaymentRefundAndReports);
         runner.run("CafeStore supports customer self-order with idempotency and table isolation", CafeStoreTest::testCustomerSelfOrder);
+        runner.run("CafeStore seeds second cashier thungan2 and lists sanitized tables for customer app", CafeStoreTest::testSecondCashierAndPublicTableList);
     }
 
     private static CafeStore newTempStore() throws Exception {
@@ -317,5 +318,27 @@ public final class CafeStoreTest {
         long t08Orders = store.getSnapshot(waiterToken).getOrders().stream()
                 .filter(o -> o.getTableId().equals("T08")).count();
         TestAssert.assertEquals(1L, t08Orders, "Staff sees exactly 1 customer order on T08");
+    }
+
+    private static void testSecondCashierAndPublicTableList() throws Exception {
+        CafeStore store = newTempStore();
+        LoginResult cashier2 = store.login("thungan2", "123456");
+        TestAssert.assertTrue(cashier2.user.hasRole(Role.CASHIER), "thungan2 must have CASHIER role");
+        TestAssert.assertFalse(cashier2.user.hasRole(Role.MANAGER), "thungan2 must not have MANAGER role");
+
+        String waiterToken = store.login("phucvu", "123456").authToken;
+        MenuItem item = store.getSnapshot(waiterToken).getMenuItems().get(0);
+        Order ord = store.createOrder(waiterToken, "C2-ORD-1",
+                new CreateOrderRequest("T09", List.of(new OrderItemDraft(item.getId(), 1, List.of(), "")))).data;
+
+        List<CafeTable> publicTables = store.listTablesForCustomer();
+        TestAssert.assertEquals(12, publicTables.size(), "Customer public table list has 12 tables");
+        CafeTable t09 = publicTables.stream().filter(t -> t.getId().equals("T09")).findFirst().orElseThrow();
+        TestAssert.assertEquals(TableStatus.SERVING, t09.getStatus(), "Public table shows SERVING status");
+        TestAssert.assertEquals(null, t09.getCurrentSessionId(), "Public table list hides internal sessionId");
+
+        Payment pay = store.processPayment(cashier2.authToken, "C2-PAY-1",
+                new ProcessPaymentRequest(ord.getSessionId(), PaymentMethod.CASH, ord.computeActiveTotal(), true, "")).data;
+        TestAssert.assertEquals(cashier2.user.getFullName(), pay.getCashierName(), "Payment records thungan2 cashier name");
     }
 }

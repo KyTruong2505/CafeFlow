@@ -82,11 +82,11 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
 
         JPanel rightButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightButtons.setOpaque(false);
-        JButton btnSpawnClient = CafeTheme.caramelButton("+ Mở 1 Client POS");
-        btnSpawnClient.addActionListener(e -> launchClientWindow(null));
-        JButton btnSpawnCustomer = CafeTheme.successButton("+ Mở Kiosk Khách đặt món");
-        btnSpawnCustomer.addActionListener(e -> launchCustomerKiosk());
-        JButton btnRefresh = CafeTheme.secondaryButton("Làm mới");
+        JButton btnSpawnClient = CafeTheme.caramelButton("+ Mở App Nhân viên");
+        btnSpawnClient.addActionListener(e -> launchProcess("com.cafeflow.client.CafeClientApp", null));
+        JButton btnSpawnCustomer = CafeTheme.successButton("+ Mở App Khách đặt món");
+        btnSpawnCustomer.addActionListener(e -> launchProcess("com.cafeflow.client.CafeCustomerApp", null));
+        JButton btnRefresh = CafeTheme.ghostDarkButton("Làm mới");
         btnRefresh.addActionListener(e -> refreshMonitor());
         rightButtons.add(btnRefresh);
         rightButtons.add(btnSpawnCustomer);
@@ -122,7 +122,9 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
         JLabel cTitle = new JLabel("Client TCP đang kết nối (ServerSocket đa tuyến - Bài 3, 5, 6)");
         cTitle.setFont(CafeTheme.FONT_SECTION);
         clientsCard.add(cTitle, BorderLayout.NORTH);
-        clientsCard.add(new JScrollPane(clientsTable), BorderLayout.CENTER);
+        JScrollPane clientsScroll = new JScrollPane(clientsTable);
+        CafeTheme.styleScrollPane(clientsScroll);
+        clientsCard.add(clientsScroll, BorderLayout.CENTER);
 
         idempotencyModel = new DefaultTableModel(
                 new Object[]{"Request ID (Chống trùng)", "Thao tác", "User", "Kết quả đã lưu", "Thời gian"}, 0) {
@@ -138,7 +140,9 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
         JLabel iTitle = new JLabel("Bộ nhớ chống gửi trùng (Idempotency RequestRecord)");
         iTitle.setFont(CafeTheme.FONT_SECTION);
         idempCard.add(iTitle, BorderLayout.NORTH);
-        idempCard.add(new JScrollPane(idempTable), BorderLayout.CENTER);
+        JScrollPane idempScroll = new JScrollPane(idempTable);
+        CafeTheme.styleScrollPane(idempScroll);
+        idempCard.add(idempScroll, BorderLayout.CENTER);
 
         JSplitPane tablesSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, clientsCard, idempCard);
         tablesSplit.setResizeWeight(0.48);
@@ -181,33 +185,17 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
         super.dispose();
     }
 
-    private void launchCustomerKiosk() {
-        Object tableChoice = JOptionPane.showInputDialog(
-                this,
-                "Chọn mã bàn cho Kiosk khách tự đặt món:",
-                "Mở Kiosk Khách hàng",
-                JOptionPane.QUESTION_MESSAGE,
-                null,
-                new Object[]{"B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10", "B11", "B12"},
-                "B01");
-        if (tableChoice != null) {
-            launchClientWindow("--customer=" + tableChoice);
-        }
-    }
-
-    private void launchClientWindow(String extraArg) {
+    private void launchProcess(String mainClass, String extraArg) {
         try {
             String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
             String classpath = System.getProperty("java.class.path");
             ProcessBuilder pb = extraArg == null
-                    ? new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8", "-cp", classpath, "com.cafeflow.client.CafeClientApp")
-                    : new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8", "-cp", classpath, "com.cafeflow.client.CafeClientApp", extraArg);
+                    ? new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8", "-cp", classpath, mainClass)
+                    : new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8", "-cp", classpath, mainClass, extraArg);
             pb.inheritIO().start();
-            onNetworkLog("SYSTEM", extraArg == null
-                    ? "Đã mở thêm 1 tiến trình CaféFlow Client POS"
-                    : "Đã mở Kiosk Khách tự đặt món (" + extraArg + ")");
+            onNetworkLog("SYSTEM", "Đã khởi chạy " + mainClass);
         } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "Không mở được Client: " + ex.getMessage(),
+            JOptionPane.showMessageDialog(this, "Không mở được ứng dụng: " + ex.getMessage(),
                     "Lỗi", JOptionPane.ERROR_MESSAGE);
         }
     }

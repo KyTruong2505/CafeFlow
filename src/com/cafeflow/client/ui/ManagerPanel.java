@@ -86,6 +86,8 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
         JPanel reportTab = new JPanel(new BorderLayout(10, 10));
         reportTab.setBackground(CafeTheme.BG_CREAM);
 
+        CafeTheme.styleInput(txtFromDate);
+        CafeTheme.styleInput(txtToDate);
         JPanel filterBar = CafeTheme.createCardPanel();
         filterBar.setLayout(new FlowLayout(FlowLayout.LEFT, 8, 4));
         filterBar.add(new JLabel("Từ ngày (yyyy-MM-dd):"));
@@ -246,7 +248,7 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
         JLabel title = new JLabel(label);
         title.setFont(CafeTheme.FONT_SMALL);
         title.setForeground(CafeTheme.TEXT_MUTED);
-        valueLbl.setFont(new java.awt.Font("Segoe UI", java.awt.Font.BOLD, 16));
+        valueLbl.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 16));
         valueLbl.setForeground(accentColor);
         card.add(title);
         card.add(valueLbl);

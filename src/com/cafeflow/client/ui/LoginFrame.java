@@ -5,14 +5,13 @@ import com.cafeflow.client.net.CafeRmiClient;
 import com.cafeflow.client.net.MulticastDiscoveryClient;
 import com.cafeflow.client.net.MulticastDiscoveryClient.DiscoveredServer;
 import com.cafeflow.common.protocol.NetworkConstants;
-import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -24,276 +23,314 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
 import java.awt.GridLayout;
-import java.awt.Insets;
 
+/**
+ * Màn hình đăng nhập dành riêng cho Nhân viên & Quản lý (POS).
+ */
 public class LoginFrame extends JFrame {
-    private final JTextField txtHost = new JTextField("127.0.0.1");
-    private final JTextField txtTcpPort = new JTextField(String.valueOf(NetworkConstants.DEFAULT_TCP_PORT));
-    private final JTextField txtRmiPort = new JTextField(String.valueOf(NetworkConstants.DEFAULT_RMI_PORT));
-    private final JTextField txtMcastPort = new JTextField(String.valueOf(NetworkConstants.DEFAULT_MULTICAST_PORT));
-    private final JTextField txtUsername = new JTextField("phucvu");
+    private String serverHost = "127.0.0.1";
+    private int tcpPort = NetworkConstants.DEFAULT_TCP_PORT;
+    private int rmiPort = NetworkConstants.DEFAULT_RMI_PORT;
+    private int mcastPort = NetworkConstants.DEFAULT_MULTICAST_PORT;
+
+    private final JTextField txtUsername = CafeTheme.createStyledInput("phucvu", 20);
     private final JPasswordField txtPassword = new JPasswordField("123456");
-    private final JLabel lblStatus = new JLabel("Sẵn sàng kết nối tới CaféFlow Server");
-    private final JButton btnLogin = CafeTheme.primaryButton("Đăng nhập nhân viên");
-    private final JButton btnCustomerKiosk = CafeTheme.caramelButton("Khách tự đặt món tại bàn");
-    private final JComboBox<String> cbGuestTable = new JComboBox<>(new String[]{
-            "B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10", "B11", "B12"
-    });
-    private final JButton btnDiscover = CafeTheme.caramelButton("Tìm Server LAN (UDP Multicast)");
-    private final JButton btnPing = CafeTheme.secondaryButton("Ping Host (InetAddress)");
+    private final JLabel lblStatus = new JLabel("Sẵn sàng kết nối tới máy chủ CaféFlow");
+    private final JButton btnLogin = CafeTheme.primaryButton("Đăng nhập hệ thống");
+    private final JButton btnNetConfig = CafeTheme.secondaryButton("Cấu hình mạng (127.0.0.1:8888)");
 
     public LoginFrame() {
-        super("CaféFlow — Đăng nhập POS & Quản lý Quán Cà phê");
-        setSize(920, 560);
-        setMinimumSize(new Dimension(860, 520));
-        setResizable(true);
+        super("CaféFlow POS - Đăng nhập Nhân viên & Quản lý");
+        setSize(940, 560);
+        setMinimumSize(new Dimension(880, 520));
         setLocationRelativeTo(null);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
+        CafeTheme.styleInput(txtPassword);
 
         JPanel root = new JPanel(new GridLayout(1, 2));
 
-        // Left hero panel
-        JPanel hero = new JPanel(new BorderLayout());
+        // Left branding panel (pure Swing labels - no HTML font fallback issues)
+        JPanel hero = new JPanel(new BorderLayout(0, 16));
         hero.setBackground(CafeTheme.BG_SIDEBAR);
-        hero.setBorder(BorderFactory.createEmptyBorder(34, 30, 34, 30));
+        hero.setBorder(BorderFactory.createEmptyBorder(32, 30, 28, 30));
 
-        JPanel heroContent = new JPanel();
-        heroContent.setLayout(new BoxLayout(heroContent, BoxLayout.Y_AXIS));
-        heroContent.setOpaque(false);
+        JPanel heroBody = new JPanel();
+        heroBody.setLayout(new BoxLayout(heroBody, BoxLayout.Y_AXIS));
+        heroBody.setOpaque(false);
 
-        JLabel brand = new JLabel("CAFÉFLOW");
-        brand.setFont(new Font("Segoe UI", Font.BOLD, 32));
-        brand.setForeground(new Color(243, 198, 143));
-
-        JLabel sub = new JLabel("<html>Hệ thống Quản lý & Gọi món tại bàn<br/>Kiến trúc Lập trình Mạng Java</html>");
-        sub.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+        JLabel brand = new JLabel("CAFÉFLOW POS");
+        brand.setFont(CafeTheme.FONT_HERO);
+        brand.setForeground(new Color(246, 211, 171));
+        JLabel sub = new JLabel("Hệ thống vận hành quán cà phê dành cho nhân viên");
+        sub.setFont(CafeTheme.FONT_SECTION);
         sub.setForeground(new Color(235, 224, 212));
 
-        JLabel features = new JLabel("<html><br/>"
-                + "• <b>TCP ServerSocket đa tuyến</b> (Bài 3, 5, 6)<br/>"
-                + "• <b>Tuần tự hóa đối tượng</b> & <b>reset()</b> (Bài 6)<br/>"
-                + "• <b>Chống gửi trùng đơn</b> bằng RequestId<br/>"
-                + "• <b>UDP Multicast</b> khám phá Server LAN (Bài 7, 8)<br/>"
-                + "• <b>Java RMI</b> phân hệ Báo cáo & Quản trị (Bài 9)<br/>"
-                + "• <b>Lưu trữ I/O</b> & Xuất hóa đơn UTF-8 (Bài 2)</html>");
-        features.setFont(CafeTheme.FONT_BODY);
-        features.setForeground(new Color(214, 199, 185));
+        heroBody.add(brand);
+        heroBody.add(Box.createVerticalStrut(8));
+        heroBody.add(sub);
+        heroBody.add(Box.createVerticalStrut(24));
 
-        heroContent.add(brand);
-        heroContent.add(Box.createVerticalStrut(8));
-        heroContent.add(sub);
-        heroContent.add(Box.createVerticalStrut(18));
-        heroContent.add(features);
+        String[][] highlights = {
+                {"Phục vụ:", "Sơ đồ bàn, mở bàn, nhận đơn và giao món"},
+                {"Pha chế:", "Hàng chờ pha chế FIFO cập nhật theo thời gian thực"},
+                {"Thu ngân:", "Tách/gộp lượt gọi bàn, thu tiền mặt & CK, in hóa đơn"},
+                {"Quản lý:", "Báo cáo doanh thu, thực đơn & nhân viên qua Java RMI"}
+        };
+        for (String[] item : highlights) {
+            JPanel line = new JPanel(new BorderLayout(8, 2));
+            line.setOpaque(false);
+            line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+            JLabel k = new JLabel(item[0]);
+            k.setFont(CafeTheme.FONT_BODY_BOLD);
+            k.setForeground(new Color(246, 211, 171));
+            k.setPreferredSize(new Dimension(82, 22));
+            JLabel v = new JLabel(item[1]);
+            v.setFont(CafeTheme.FONT_BODY);
+            v.setForeground(new Color(224, 212, 200));
+            line.add(k, BorderLayout.WEST);
+            line.add(v, BorderLayout.CENTER);
+            heroBody.add(line);
+            heroBody.add(Box.createVerticalStrut(8));
+        }
 
-        JLabel demoHint = new JLabel("<html><i>Mật khẩu mặc định mọi tài khoản demo: <b>123456</b></i></html>");
-        demoHint.setForeground(new Color(243, 198, 143));
-        demoHint.setFont(CafeTheme.FONT_SMALL);
+        JLabel demoHint = new JLabel("Mật khẩu mặc định các tài khoản demo: 123456");
+        demoHint.setFont(CafeTheme.FONT_SMALL_BOLD);
+        demoHint.setForeground(new Color(246, 211, 171));
 
-        hero.add(heroContent, BorderLayout.CENTER);
+        hero.add(heroBody, BorderLayout.CENTER);
         hero.add(demoHint, BorderLayout.SOUTH);
 
         // Right login form
-        JPanel formPanel = new JPanel(new BorderLayout(0, 10));
-        formPanel.setBackground(CafeTheme.BG_CREAM);
-        formPanel.setBorder(BorderFactory.createEmptyBorder(24, 28, 22, 28));
+        JPanel rightWrap = new JPanel(new BorderLayout(0, 16));
+        rightWrap.setBackground(CafeTheme.BG_CREAM);
+        rightWrap.setBorder(BorderFactory.createEmptyBorder(28, 32, 24, 32));
 
-        JLabel formTitle = new JLabel("Kết nối & Đăng nhập nhân viên");
+        JPanel titleHead = new JPanel(new GridLayout(2, 1, 2, 4));
+        titleHead.setOpaque(false);
+        JLabel formTitle = new JLabel("Đăng nhập ca làm việc");
         formTitle.setFont(CafeTheme.FONT_TITLE);
         formTitle.setForeground(CafeTheme.ACCENT_ESPRESSO);
+        JLabel formSub = new JLabel("Nhập tài khoản nhân viên hoặc chọn nhanh vai trò để dùng thử");
+        formSub.setFont(CafeTheme.FONT_SMALL);
+        formSub.setForeground(CafeTheme.TEXT_MUTED);
+        titleHead.add(formTitle);
+        titleHead.add(formSub);
 
-        JPanel fields = new JPanel(new GridBagLayout());
-        fields.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 4, 5, 4);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
+        JPanel formCard = CafeTheme.createCardPanel();
+        formCard.setLayout(new BoxLayout(formCard, BoxLayout.Y_AXIS));
 
-        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0.32;
-        fields.add(new JLabel("IP / Host Server:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.68;
-        fields.add(txtHost, gbc);
+        JLabel lblUser = new JLabel("Tên đăng nhập");
+        lblUser.setFont(CafeTheme.FONT_BODY_BOLD);
+        lblUser.setAlignmentX(LEFT_ALIGNMENT);
+        txtUsername.setAlignmentX(LEFT_ALIGNMENT);
+        txtUsername.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
 
-        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0.32;
-        fields.add(new JLabel("Cổng TCP / RMI / Mcast:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.68;
-        JPanel portsRow = new JPanel(new GridLayout(1, 3, 6, 0));
-        portsRow.setOpaque(false);
-        portsRow.add(txtTcpPort);
-        portsRow.add(txtRmiPort);
-        portsRow.add(txtMcastPort);
-        fields.add(portsRow, gbc);
+        JLabel lblPass = new JLabel("Mật khẩu");
+        lblPass.setFont(CafeTheme.FONT_BODY_BOLD);
+        lblPass.setAlignmentX(LEFT_ALIGNMENT);
+        txtPassword.setAlignmentX(LEFT_ALIGNMENT);
+        txtPassword.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
 
-        gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 2;
-        JPanel netToolsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        netToolsRow.setOpaque(false);
-        netToolsRow.add(btnDiscover);
-        netToolsRow.add(btnPing);
-        fields.add(netToolsRow, gbc);
-        gbc.gridwidth = 1;
+        JLabel lblQuick = new JLabel("Chọn nhanh tài khoản:");
+        lblQuick.setFont(CafeTheme.FONT_SMALL_BOLD);
+        lblQuick.setForeground(CafeTheme.TEXT_MUTED);
+        lblQuick.setAlignmentX(LEFT_ALIGNMENT);
 
-        gbc.gridx = 0; gbc.gridy = 3; gbc.weightx = 0.32;
-        fields.add(new JLabel("Tài khoản:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.68;
-        fields.add(txtUsername, gbc);
+        JPanel quickGrid = new JPanel(new GridLayout(2, 3, 6, 6));
+        quickGrid.setOpaque(false);
+        quickGrid.setAlignmentX(LEFT_ALIGNMENT);
+        quickGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 76));
 
-        gbc.gridx = 0; gbc.gridy = 4; gbc.weightx = 0.32;
-        fields.add(new JLabel("Mật khẩu:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.68;
-        fields.add(txtPassword, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 5; gbc.gridwidth = 2;
-        JPanel quickDemo = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 2));
-        quickDemo.setOpaque(false);
-        quickDemo.add(new JLabel("Chọn nhanh:"));
         String[][] demos = {
-                {"admin", "Admin"},
+                {"admin", "Admin (Đủ quyền)"},
                 {"phucvu", "Phục vụ"},
                 {"phache", "Pha chế"},
-                {"thungan", "Thu ngân"},
+                {"thungan", "Thu ngân 1"},
+                {"thungan2", "Thu ngân 2"},
                 {"quanly", "Quản lý"}
         };
         for (String[] d : demos) {
             JButton b = CafeTheme.secondaryButton(d[1]);
-            b.setMargin(new Insets(3, 8, 3, 8));
+            b.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
             b.addActionListener(e -> {
                 txtUsername.setText(d[0]);
                 txtPassword.setText("123456");
             });
-            quickDemo.add(b);
+            quickGrid.add(b);
         }
-        fields.add(quickDemo, gbc);
+
+        formCard.add(lblUser);
+        formCard.add(Box.createVerticalStrut(4));
+        formCard.add(txtUsername);
+        formCard.add(Box.createVerticalStrut(12));
+        formCard.add(lblPass);
+        formCard.add(Box.createVerticalStrut(4));
+        formCard.add(txtPassword);
+        formCard.add(Box.createVerticalStrut(14));
+        formCard.add(lblQuick);
+        formCard.add(Box.createVerticalStrut(6));
+        formCard.add(quickGrid);
 
         JPanel bottom = new JPanel(new BorderLayout(0, 8));
         bottom.setOpaque(false);
         lblStatus.setFont(CafeTheme.FONT_SMALL);
         lblStatus.setForeground(CafeTheme.TEXT_MUTED);
-        btnLogin.setPreferredSize(new Dimension(200, 38));
 
-        JPanel guestBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        guestBox.setBackground(CafeTheme.BG_SUBTLE);
-        guestBox.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(CafeTheme.BORDER_WARM, 1),
-                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        guestBox.add(new JLabel("Khách tại bàn:"));
-        guestBox.add(cbGuestTable);
-        guestBox.add(btnCustomerKiosk);
-
-        JPanel actionsStack = new JPanel(new GridLayout(2, 1, 0, 8));
-        actionsStack.setOpaque(false);
-        actionsStack.add(btnLogin);
-        actionsStack.add(guestBox);
+        JPanel actionBtns = new JPanel(new GridLayout(2, 1, 0, 8));
+        actionBtns.setOpaque(false);
+        btnLogin.setPreferredSize(new Dimension(200, 42));
+        actionBtns.add(btnLogin);
+        actionBtns.add(btnNetConfig);
 
         bottom.add(lblStatus, BorderLayout.NORTH);
-        bottom.add(actionsStack, BorderLayout.SOUTH);
+        bottom.add(actionBtns, BorderLayout.SOUTH);
 
-        formPanel.add(formTitle, BorderLayout.NORTH);
-        formPanel.add(fields, BorderLayout.CENTER);
-        formPanel.add(bottom, BorderLayout.SOUTH);
+        rightWrap.add(titleHead, BorderLayout.NORTH);
+        rightWrap.add(formCard, BorderLayout.CENTER);
+        rightWrap.add(bottom, BorderLayout.SOUTH);
 
         root.add(hero);
-        root.add(formPanel);
+        root.add(rightWrap);
         setContentPane(root);
 
         getRootPane().setDefaultButton(btnLogin);
-        btnDiscover.addActionListener(e -> runDiscovery());
-        btnPing.addActionListener(e -> runPing());
+        btnNetConfig.addActionListener(e -> openNetworkConfigDialog());
         btnLogin.addActionListener(e -> performLogin());
-        btnCustomerKiosk.addActionListener(e -> enterCustomerMode());
     }
 
-    private void runDiscovery() {
-        btnDiscover.setEnabled(false);
-        lblStatus.setText("Đang lắng nghe UDP Multicast " + NetworkConstants.DEFAULT_MULTICAST_GROUP + "...");
-        int mcastPort;
-        try {
-            mcastPort = Integer.parseInt(txtMcastPort.getText().trim());
-        } catch (NumberFormatException ex) {
-            mcastPort = NetworkConstants.DEFAULT_MULTICAST_PORT;
-        }
-        final int port = mcastPort;
+    private void openNetworkConfigDialog() {
+        JDialog dlg = new JDialog(this, "Cấu hình kết nối máy chủ", true);
+        dlg.setSize(440, 290);
+        dlg.setLocationRelativeTo(this);
 
-        new SwingWorker<DiscoveredServer, Void>() {
-            @Override
-            protected DiscoveredServer doInBackground() throws Exception {
-                return MulticastDiscoveryClient.discoverServer(
-                        NetworkConstants.DEFAULT_MULTICAST_GROUP, port, 3000);
+        JPanel root = new JPanel(new BorderLayout(10, 12));
+        CafeTheme.addPadding(root, 14, 16, 14, 16);
+
+        JTextField txtHost = CafeTheme.createStyledInput(serverHost, 16);
+        JTextField txtTcp = CafeTheme.createStyledInput(String.valueOf(tcpPort), 8);
+        JTextField txtRmi = CafeTheme.createStyledInput(String.valueOf(rmiPort), 8);
+        JTextField txtMcast = CafeTheme.createStyledInput(String.valueOf(mcastPort), 8);
+
+        JPanel form = new JPanel(new GridLayout(4, 2, 8, 8));
+        form.setOpaque(false);
+        form.add(new JLabel("IP / Host Server:"));
+        form.add(txtHost);
+        form.add(new JLabel("Cổng TCP Socket:"));
+        form.add(txtTcp);
+        form.add(new JLabel("Cổng Java RMI:"));
+        form.add(txtRmi);
+        form.add(new JLabel("Cổng UDP Multicast:"));
+        form.add(txtMcast);
+
+        JLabel dlgStatus = new JLabel("Có thể tìm tự động Server đang chạy trong mạng LAN.");
+        dlgStatus.setFont(CafeTheme.FONT_SMALL);
+        dlgStatus.setForeground(CafeTheme.TEXT_MUTED);
+
+        JButton btnFind = CafeTheme.caramelButton("Tìm Server LAN (Multicast)");
+        btnFind.addActionListener(e -> {
+            btnFind.setEnabled(false);
+            dlgStatus.setText("Đang quét UDP Multicast...");
+            int mp;
+            try {
+                mp = Integer.parseInt(txtMcast.getText().trim());
+            } catch (NumberFormatException ex) {
+                mp = NetworkConstants.DEFAULT_MULTICAST_PORT;
             }
+            final int scanPort = mp;
+            new SwingWorker<DiscoveredServer, Void>() {
+                @Override
+                protected DiscoveredServer doInBackground() throws Exception {
+                    return MulticastDiscoveryClient.discoverServer(
+                            NetworkConstants.DEFAULT_MULTICAST_GROUP, scanPort, 2500);
+                }
 
-            @Override
-            protected void done() {
-                btnDiscover.setEnabled(true);
-                try {
-                    DiscoveredServer found = get();
-                    if (found == null) {
-                        lblStatus.setText("Không thấy gói Multicast Server trong 3 giây (hãy kiểm tra Server đã bật chưa).");
-                    } else {
-                        txtHost.setText(found.host);
-                        txtTcpPort.setText(String.valueOf(found.tcpPort));
-                        txtRmiPort.setText(String.valueOf(found.rmiPort));
-                        lblStatus.setText("Đã tìm thấy " + found.serverName + " tại " + found.host + ":" + found.tcpPort);
+                @Override
+                protected void done() {
+                    btnFind.setEnabled(true);
+                    try {
+                        DiscoveredServer found = get();
+                        if (found == null) {
+                            dlgStatus.setText("Không tìm thấy Server trong 2.5 giây.");
+                        } else {
+                            txtHost.setText(found.host);
+                            txtTcp.setText(String.valueOf(found.tcpPort));
+                            txtRmi.setText(String.valueOf(found.rmiPort));
+                            dlgStatus.setText("Đã thấy " + found.serverName + " tại " + found.host);
+                        }
+                    } catch (Exception ex) {
+                        dlgStatus.setText("Lỗi Multicast: " + ex.getMessage());
                     }
-                } catch (Exception ex) {
-                    lblStatus.setText("Lỗi Multicast: " + ex.getMessage());
                 }
-            }
-        }.execute();
-    }
+            }.execute();
+        });
 
-    private void runPing() {
-        String host = txtHost.getText().trim();
-        btnPing.setEnabled(false);
-        lblStatus.setText("Đang kiểm tra InetAddress.isReachable(" + host + ")...");
-        new SwingWorker<Boolean, Void>() {
-            @Override
-            protected Boolean doInBackground() throws Exception {
-                return CafeNetworkClient.isHostReachable(host, 2000);
-            }
-
-            @Override
-            protected void done() {
-                btnPing.setEnabled(true);
-                try {
-                    boolean ok = get();
-                    lblStatus.setText(ok
-                            ? "Host " + host + " phản hồi thành công (InetAddress.isReachable = true)"
-                            : "Host " + host + " không phản hồi ICMP/Echo");
-                } catch (Exception ex) {
-                    lblStatus.setText("Không phân giải được host '" + host + "': " + ex.getMessage());
+        JButton btnPing = CafeTheme.secondaryButton("Ping Host");
+        btnPing.addActionListener(e -> {
+            String h = txtHost.getText().trim();
+            new SwingWorker<Boolean, Void>() {
+                @Override
+                protected Boolean doInBackground() throws Exception {
+                    return CafeNetworkClient.isHostReachable(h, 2000);
                 }
+
+                @Override
+                protected void done() {
+                    try {
+                        dlgStatus.setText(get()
+                                ? "Ping " + h + " thành công (isReachable = true)"
+                                : "Host " + h + " không phản hồi ICMP");
+                    } catch (Exception ex) {
+                        dlgStatus.setText("Lỗi host: " + ex.getMessage());
+                    }
+                }
+            }.execute();
+        });
+
+        JButton btnSave = CafeTheme.primaryButton("Lưu cấu hình");
+        btnSave.addActionListener(e -> {
+            try {
+                serverHost = txtHost.getText().trim();
+                tcpPort = Integer.parseInt(txtTcp.getText().trim());
+                rmiPort = Integer.parseInt(txtRmi.getText().trim());
+                mcastPort = Integer.parseInt(txtMcast.getText().trim());
+                btnNetConfig.setText("Cấu hình mạng (" + serverHost + ":" + tcpPort + ")");
+                dlg.dispose();
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(dlg, "Số hiệu cổng phải là số nguyên.");
             }
-        }.execute();
+        });
+
+        JPanel btnBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        btnBar.setOpaque(false);
+        btnBar.add(btnFind);
+        btnBar.add(btnPing);
+        btnBar.add(btnSave);
+
+        JPanel foot = new JPanel(new BorderLayout(0, 8));
+        foot.setOpaque(false);
+        foot.add(dlgStatus, BorderLayout.NORTH);
+        foot.add(btnBar, BorderLayout.SOUTH);
+
+        root.add(form, BorderLayout.CENTER);
+        root.add(foot, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
     }
 
     private void performLogin() {
-        String host = txtHost.getText().trim();
         String username = txtUsername.getText().trim();
         String password = new String(txtPassword.getPassword());
 
-        int tcpPort;
-        int rmiPort;
-        int mcastPort;
-        try {
-            tcpPort = Integer.parseInt(txtTcpPort.getText().trim());
-            rmiPort = Integer.parseInt(txtRmiPort.getText().trim());
-            mcastPort = Integer.parseInt(txtMcastPort.getText().trim());
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Số hiệu cổng phải là số nguyên hợp lệ.",
-                    "Lỗi nhập liệu", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
         btnLogin.setEnabled(false);
-        lblStatus.setText("Đang kết nối TCP Socket và xác thực tài khoản...");
+        lblStatus.setText("Đang kết nối máy chủ và xác thực tài khoản...");
 
         new SwingWorker<LoginResult, Void>() {
             private final CafeNetworkClient netClient = new CafeNetworkClient();
 
             @Override
             protected LoginResult doInBackground() throws Exception {
-                return netClient.connectAndLogin(host, tcpPort, username, password);
+                return netClient.connectAndLogin(serverHost, tcpPort, username, password);
             }
 
             @Override
@@ -301,7 +338,7 @@ public class LoginFrame extends JFrame {
                 btnLogin.setEnabled(true);
                 try {
                     LoginResult res = get();
-                    CafeRmiClient rmiClient = new CafeRmiClient(host, rmiPort);
+                    CafeRmiClient rmiClient = new CafeRmiClient(serverHost, rmiPort);
                     MulticastDiscoveryClient mcastClient = new MulticastDiscoveryClient();
                     ClientContext ctx = new ClientContext(
                             netClient, rmiClient, mcastClient, res.user, res.snapshot, mcastPort);
@@ -314,48 +351,6 @@ public class LoginFrame extends JFrame {
                     JOptionPane.showMessageDialog(LoginFrame.this,
                             "Không thể đăng nhập: " + cause.getMessage(),
                             "Lỗi đăng nhập", JOptionPane.ERROR_MESSAGE);
-                }
-            }
-        }.execute();
-    }
-
-    private void enterCustomerMode() {
-        String host = txtHost.getText().trim();
-        String tableCode = (String) cbGuestTable.getSelectedItem();
-        int tcpPort;
-        try {
-            tcpPort = Integer.parseInt(txtTcpPort.getText().trim());
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Số hiệu cổng TCP không hợp lệ.",
-                    "Lỗi nhập liệu", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        btnCustomerKiosk.setEnabled(false);
-        lblStatus.setText("Đang mở Kiosk tự đặt món cho " + tableCode + "...");
-
-        new SwingWorker<CustomerJoinResult, Void>() {
-            private final CafeNetworkClient netClient = new CafeNetworkClient();
-
-            @Override
-            protected CustomerJoinResult doInBackground() throws Exception {
-                return netClient.connectAsCustomer(host, tcpPort, tableCode);
-            }
-
-            @Override
-            protected void done() {
-                btnCustomerKiosk.setEnabled(true);
-                try {
-                    CustomerJoinResult join = get();
-                    CustomerOrderFrame kiosk = new CustomerOrderFrame(netClient, join.customerSnapshot);
-                    kiosk.setVisible(true);
-                    dispose();
-                } catch (Exception ex) {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    lblStatus.setText("Không mở được Kiosk bàn: " + cause.getMessage());
-                    JOptionPane.showMessageDialog(LoginFrame.this,
-                            "Không mở được màn hình tự đặt món: " + cause.getMessage(),
-                            "Lỗi kết nối bàn", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();

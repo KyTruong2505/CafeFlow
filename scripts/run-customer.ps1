@@ -1,4 +1,4 @@
-param([string]$Table = "B01")
+param([string]$Table = "")
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 & (Join-Path $PSScriptRoot "build.ps1") -IncludeTests:$false
@@ -8,7 +8,11 @@ if ($LASTEXITCODE -ne 0) {
 
 Push-Location $Root
 try {
-    & java "-Dfile.encoding=UTF-8" -cp "out\main" com.cafeflow.client.CafeClientApp "--customer=$Table" @args
+    if ($Table) {
+        & java "-Dfile.encoding=UTF-8" -cp "out\main" com.cafeflow.client.CafeCustomerApp "--table=$Table" @args
+    } else {
+        & java "-Dfile.encoding=UTF-8" -cp "out\main" com.cafeflow.client.CafeCustomerApp @args
+    }
     exit $LASTEXITCODE
 } finally {
     Pop-Location

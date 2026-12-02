@@ -125,7 +125,7 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         areaFilterBar.setOpaque(false);
         for (String area : new String[]{"Tất cả", "Tầng trệt", "Sân vườn", "Tầng lầu"}) {
             JButton btn = CafeTheme.secondaryButton(area);
-            btn.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+            btn.setBorder(BorderFactory.createEmptyBorder(5, 9, 5, 9));
             btn.addActionListener(e -> {
                 selectedArea = area;
                 refreshTables();
@@ -137,7 +137,7 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
 
         tablesGrid.setBackground(CafeTheme.BG_CARD);
         JScrollPane tablesScroll = new JScrollPane(tablesGrid);
-        tablesScroll.setBorder(null);
+        CafeTheme.styleScrollPane(tablesScroll);
 
         JPanel tableActions = new JPanel(new GridLayout(1, 3, 6, 0));
         tableActions.setOpaque(false);
@@ -162,8 +162,9 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         menuHead.setOpaque(false);
         JLabel mTitle = new JLabel("Thực đơn & Tùy chỉnh món");
         mTitle.setFont(CafeTheme.FONT_SECTION);
-        JPanel searchWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        JPanel searchWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         searchWrap.setOpaque(false);
+        CafeTheme.styleInput(txtSearch);
         searchWrap.add(new JLabel("Tìm:"));
         searchWrap.add(txtSearch);
         menuHead.add(mTitle, BorderLayout.WEST);
@@ -185,7 +186,7 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         menuListPanel.setLayout(new BoxLayout(menuListPanel, BoxLayout.Y_AXIS));
         menuListPanel.setBackground(CafeTheme.BG_CARD);
         JScrollPane menuScroll = new JScrollPane(menuListPanel);
-        menuScroll.setBorder(null);
+        CafeTheme.styleScrollPane(menuScroll);
 
         centerCard.add(menuTop, BorderLayout.NORTH);
         centerCard.add(menuScroll, BorderLayout.CENTER);
@@ -323,12 +324,10 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         CafeStateSnapshot snap = context.getSnapshot();
         if (snap == null) return;
         categoryBar.removeAll();
-        JButton allBtn = CafeTheme.secondaryButton("Tất cả");
-        allBtn.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
-        if ("ALL".equals(selectedCategoryId)) {
-            allBtn.setBackground(CafeTheme.ACCENT_CARAMEL);
-            allBtn.setForeground(Color.WHITE);
-        }
+        JButton allBtn = "ALL".equals(selectedCategoryId)
+                ? CafeTheme.primaryButton("Tất cả")
+                : CafeTheme.secondaryButton("Tất cả");
+        allBtn.setBorder(BorderFactory.createEmptyBorder(5, 11, 5, 11));
         allBtn.addActionListener(e -> {
             selectedCategoryId = "ALL";
             refreshCategoryBar();
@@ -337,12 +336,10 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         categoryBar.add(allBtn);
 
         for (MenuCategory cat : snap.getCategories()) {
-            JButton btn = CafeTheme.secondaryButton(cat.getName());
-            btn.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
-            if (cat.getId().equals(selectedCategoryId)) {
-                btn.setBackground(CafeTheme.ACCENT_CARAMEL);
-                btn.setForeground(Color.WHITE);
-            }
+            JButton btn = cat.getId().equals(selectedCategoryId)
+                    ? CafeTheme.primaryButton(cat.getName())
+                    : CafeTheme.secondaryButton(cat.getName());
+            btn.setBorder(BorderFactory.createEmptyBorder(5, 11, 5, 11));
             btn.addActionListener(e -> {
                 selectedCategoryId = cat.getId();
                 refreshCategoryBar();
@@ -364,14 +361,12 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
             if (!"Tất cả".equals(selectedArea) && !t.getArea().equals(selectedArea)) {
                 continue;
             }
-            JPanel card = new JPanel(new BorderLayout(4, 4));
             boolean isSelected = t.getId().equals(selectedTableId);
-            card.setBackground(isSelected ? new Color(252, 243, 232) : Color.WHITE);
-            card.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(
-                            isSelected ? CafeTheme.ACCENT_CARAMEL : CafeTheme.BORDER_WARM,
-                            isSelected ? 2 : 1),
-                    BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+            JPanel card = new CafeTheme.RoundedPanel(10,
+                    isSelected ? new Color(252, 243, 232) : Color.WHITE,
+                    isSelected ? CafeTheme.ACCENT_CARAMEL : CafeTheme.BORDER_WARM);
+            card.setLayout(new BorderLayout(4, 6));
+            card.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
 
             JLabel nameLbl = new JLabel(t.getName() + " (" + t.getSeats() + "g)");
             nameLbl.setFont(CafeTheme.FONT_BODY_BOLD);
@@ -382,7 +377,8 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
             JLabel badge = CafeTheme.createBadge(
                     t.getStatus().getDisplayName(),
                     CafeTheme.tableForeground(t.getStatus()),
-                    CafeTheme.tableBackground(t.getStatus()));
+                    CafeTheme.tableBackground(t.getStatus()),
+                    true);
 
             long due = t.getCurrentSessionId() == null ? 0L : sessionTotals.getOrDefault(t.getCurrentSessionId(), 0L);
             JLabel totalLbl = new JLabel(due > 0 ? FormatUtil.formatVnd(due) : " ");
@@ -436,6 +432,7 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
                     BorderFactory.createEmptyBorder(8, 10, 8, 10)));
             row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
 
+            JLabel catIcon = new JLabel(CafeTheme.categoryIcon(item.getCategoryId()));
             JPanel info = new JPanel(new GridLayout(2, 1));
             info.setOpaque(false);
             JLabel nameLbl = new JLabel(item.getName());
@@ -446,6 +443,11 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
             info.add(nameLbl);
             info.add(descLbl);
 
+            JPanel leftPart = new JPanel(new BorderLayout(10, 0));
+            leftPart.setOpaque(false);
+            leftPart.add(catIcon, BorderLayout.WEST);
+            leftPart.add(info, BorderLayout.CENTER);
+
             JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
             right.setOpaque(false);
             JLabel priceLbl = new JLabel(FormatUtil.formatVnd(item.getPrice()));
@@ -455,14 +457,14 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
 
             if (item.isAvailable()) {
                 JButton btnAdd = CafeTheme.caramelButton("+ Chọn");
-                btnAdd.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+                btnAdd.setBorder(BorderFactory.createEmptyBorder(5, 11, 5, 11));
                 btnAdd.addActionListener(e -> openCustomizeDialog(item));
                 right.add(btnAdd);
             } else {
                 right.add(CafeTheme.createBadge("Hết món", CafeTheme.RED_FG, CafeTheme.RED_BG));
             }
 
-            row.add(info, BorderLayout.CENTER);
+            row.add(leftPart, BorderLayout.CENTER);
             row.add(right, BorderLayout.EAST);
             menuListPanel.add(row);
         }
@@ -548,8 +550,8 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
                 JOptionPane.showMessageDialog(
                         this,
                         "Kết quả Server trả về:\n"
-                                + "• duplicate = " + res.isDuplicate() + "\n"
-                                + "• Thông điệp: " + res.getMessage(),
+                                + "- duplicate = " + res.isDuplicate() + "\n"
+                                + "- Thông điệp: " + res.getMessage(),
                         "Kiểm chứng chống gửi trùng (Idempotency)",
                         JOptionPane.INFORMATION_MESSAGE));
     }

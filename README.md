@@ -23,18 +23,19 @@ Yêu cầu: **JDK 17 / JDK 21** (`java` và `javac` có sẵn trên `PATH`).
    .\scripts\run-server.bat
    ```
    *(Có thể chạy chế độ terminal không GUI: `.\scripts\run-server.ps1 --nogui`)*
-2. **Mở một hoặc nhiều Client POS** (nhấn nút `+ Mở 1 Client POS` ngay trên cửa sổ Server, hoặc chạy):
+2. **Mở App Nhân viên / Quản lý (`CafeClientApp`)** (bấm `+ Mở App Nhân viên` trên cửa sổ Server, hoặc chạy):
    ```powershell
    .\scripts\run-client.bat
    ```
-3. **Mở Kiosk Khách tự đặt món tại bàn** (nhấn nút `+ Mở Kiosk Khách đặt món` trên cửa sổ Server, chọn bàn ở màn hình đăng nhập, hoặc chạy):
+3. **Mở App Khách hàng tự đặt món (`CafeCustomerApp`)** — giao diện riêng cho khách, không có màn hình đăng nhập hay nghiệp vụ nhân viên/admin (bấm `+ Mở App Khách đặt món` trên Server, hoặc chạy):
    ```powershell
-   .\scripts\run-customer.bat B01
+   .\scripts\run-customer.bat
    ```
+   *(Hoặc truyền thẳng mã bàn: `.\scripts\run-customer.bat B01`)*
 
 ---
 
-## 2. Tài khoản mẫu & Phân quyền
+## 2. Tài khoản mẫu & Phân quyền (App Nhân viên)
 
 Mật khẩu mặc định cho tất cả tài khoản demo là **`123456`** (được băm bằng SHA-256 + salt, không lưu chữ thường):
 
@@ -44,6 +45,7 @@ Mật khẩu mặc định cho tất cả tài khoản demo là **`123456`** (đ
 | `phucvu` | Phục vụ Lan | `Phục vụ` (Mở bàn, tạo đơn/gọi thêm lượt mới, giao món, hủy món `Mới`, yêu cầu TT, dọn bàn) |
 | `phache` | Pha chế Hùng | `Pha chế` (Hàng chờ FIFO, nhận pha `Đang pha chế` → `Sẵn sàng`) |
 | `thungan` | Thu ngân Thảo | `Thu ngân` (Tính tiền, tiền mặt/chuyển khoản, tính tiền thừa, xuất hóa đơn `.txt`, dọn bàn) |
+| `thungan2` | Thu ngân Huy | `Thu ngân` (Tài khoản thu ngân thứ 2 phục vụ đổi ca / kiểm thử) |
 | `quanly` | Quản lý Minh | `Quản lý` (Báo cáo doanh thu, Top món, Món hủy, Thực đơn, Nhân viên đa vai trò, Hoàn tiền, Audit Log) |
 
 ---
@@ -66,14 +68,14 @@ Mật khẩu mặc định cho tất cả tài khoản demo là **`123456`** (đ
 ## 4. Kịch bản Demo khi Bảo vệ
 
 1. **Khởi động Server (`run-server.bat`)**: Cho giảng viên xem cửa sổ *CaféFlow Server Engine* hiển thị IP LAN (`InetAddress`), cổng TCP `8888`, Multicast `239.255.10.10:9876`, và RMI `1099`.
-2. **Mở Client POS & Kiosk Khách tự đặt món**:
-   - Mở `phucvu`, `phache`, `thungan` qua `+ Mở 1 Client POS` (ở màn hình đăng nhập có thể bấm **"Tìm Server LAN (UDP Multicast)"** để tự điền IP/Port từ gói beacon Multicast).
-   - Mở thêm **Kiosk Khách tự đặt món** cho `B01` (nút **`+ Mở Kiosk Khách đặt món`** trên Server hoặc chọn `B01` → **`Khách tự đặt món tại bàn`** ở màn hình đăng nhập).
+2. **Mở App Nhân viên & App Khách hàng riêng biệt**:
+   - App Nhân viên (`phucvu`, `phache`, `thungan` / `thungan2`) qua `+ Mở App Nhân viên` (có thể vào `Cấu hình mạng` → **"Tìm Server LAN (Multicast)"** để tự điền IP/Port).
+   - App Khách hàng (`run-customer.bat` hoặc `+ Mở App Khách đặt món` trên Server): giao diện riêng hoàn toàn cho khách tự chọn bàn ngồi (VD: `B01`), xem thực đơn dạng thẻ trực quan và gọi món không cần đăng nhập.
 3. **Phối hợp thời gian thực đa tuyến TCP (bao gồm Khách tự đặt món)**:
-   - Khách tại bàn `B01` tự chọn món + Size/Topping/Ghi chú → bấm **Đặt món ngay** (hoặc `phucvu` tạo đơn).
-   - Bấm **"Test gửi trùng mã"** ngay bên cạnh: Server trả về `duplicate = true` và `ServerMonitorFrame` log `IDEMPOTENCY`, chỉ có **1 đơn duy nhất** được tạo.
+   - Khách tại bàn `B01` chọn món + tùy chỉnh Size/Đá/Đường/Topping → bấm **Gửi đơn gọi món**.
    - `phache` thấy món mới xuất hiện ngay lập tức (nhờ `PushEventPacket`), bấm **Bắt đầu pha chế → Hoàn tất (Sẵn sàng)**; màn hình Khách và Phục vụ cùng cập nhật trạng thái tức thì.
-   - Khách (hoặc `phucvu`) có thể gọi thêm **Lượt #2** cho cùng Bàn 01 (giữ nguyên Lượt #1), sau đó bấm **Gọi nhân viên / Yêu cầu thanh toán**.
+   - Khách có thể gọi thêm món ở lượt kế tiếp rồi bấm **Gọi nhân viên thanh toán**; `thungan` hoặc `thungan2` thu tiền và xuất hóa đơn.
+   - Để trình diễn **Idempotency (chống gửi trùng)** cho giảng viên, tab **Phục vụ** vẫn có sẵn nút **`Test gửi trùng mã`** và `ServerMonitorFrame` hiển thị log `IDEMPOTENCY`.
 4. **Kiểm tra mất mạng & đồng bộ lại**: Bấm **Mô phỏng rớt mạng** trên 1 client, thao tác từ client khác, rồi bấm **Kết nối lại ngay** → Client tự khôi phục phiên và kéo lại snapshot mới nhất.
 5. **Thanh toán & Báo cáo Java RMI**:
    - `thungan` thu tiền mặt (tính tiền thừa) và mở **Xem / In hóa đơn** (đã lưu file UTF-8 tại `data/receipts/`).

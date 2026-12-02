@@ -39,6 +39,7 @@ public final class NetworkIntegrationTest {
         runner.run("Java RMI executes manager reports, menu toggles, and rejects unauthorized roles", NetworkIntegrationTest::testRmiAdminAndRbac);
         runner.run("TCP Server handles concurrent parallel order bursts safely", NetworkIntegrationTest::testConcurrentBurstOrders);
         runner.run("Customer self-order client sends orders over TCP and receives live Barista push updates", NetworkIntegrationTest::testCustomerSelfOrderTcpFlow);
+        runner.run("Customer client fetches public table list over TCP before joining table", NetworkIntegrationTest::testCustomerPublicTableFetchOverTcp);
     }
 
     private static void testTcpConcurrentAndIdempotency() throws Exception {
@@ -324,6 +325,24 @@ public final class NetworkIntegrationTest {
         } finally {
             guestClient.disconnect();
             baristaClient.disconnect();
+            tcpServer.stop();
+        }
+    }
+
+    private static void testCustomerPublicTableFetchOverTcp() throws Exception {
+        Path tempDir = Files.createTempDirectory("cafeflow-net-custtables-");
+        CafeStore store = new CafeStore(new PersistenceManager(tempDir));
+        TcpServerEngine tcpServer = new TcpServerEngine(store, 0, null);
+        tcpServer.start();
+
+        CafeNetworkClient guest = new CafeNetworkClient();
+        try {
+            var tables = guest.fetchPublicTables("127.0.0.1", tcpServer.getListeningPort());
+            TestAssert.assertEquals(12, tables.size(), "Customer receives 12 public tables over TCP");
+            var join = guest.joinTableOnExistingConnection("B04");
+            TestAssert.assertEquals("T04", join.table.getId(), "Joined table T04 on existing TCP socket");
+        } finally {
+            guest.disconnect();
             tcpServer.stop();
         }
     }
