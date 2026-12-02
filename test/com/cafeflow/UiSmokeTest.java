@@ -5,8 +5,10 @@ import com.cafeflow.client.net.CafeRmiClient;
 import com.cafeflow.client.net.MulticastDiscoveryClient;
 import com.cafeflow.client.ui.CafeTheme;
 import com.cafeflow.client.ui.ClientContext;
+import com.cafeflow.client.ui.CustomerOrderFrame;
 import com.cafeflow.client.ui.LoginFrame;
 import com.cafeflow.client.ui.MainAppFrame;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.server.CafeAdminRemoteImpl;
 import com.cafeflow.server.CafeStore;
@@ -43,9 +45,13 @@ public final class UiSmokeTest {
         CafeNetworkClient netClient = new CafeNetworkClient();
         LoginResult login = netClient.connectAndLogin("127.0.0.1", tcpServer.getListeningPort(), "admin", "123456");
 
+        CafeNetworkClient guestClient = new CafeNetworkClient();
+        CustomerJoinResult guestJoin = guestClient.connectAsCustomer("127.0.0.1", tcpServer.getListeningPort(), "B05");
+
         final ServerMonitorFrame[] monitorRef = new ServerMonitorFrame[1];
         final LoginFrame[] loginRef = new LoginFrame[1];
         final MainAppFrame[] mainRef = new MainAppFrame[1];
+        final CustomerOrderFrame[] customerRef = new CustomerOrderFrame[1];
         final ClientContext[] ctxRef = new ClientContext[1];
 
         try {
@@ -58,6 +64,7 @@ public final class UiSmokeTest {
                 MulticastDiscoveryClient mcastClient = new MulticastDiscoveryClient();
                 ctxRef[0] = new ClientContext(netClient, rmiClient, mcastClient, login.user, login.snapshot, 19877);
                 mainRef[0] = new MainAppFrame(ctxRef[0]);
+                customerRef[0] = new CustomerOrderFrame(guestClient, guestJoin.customerSnapshot);
 
                 JTabbedPane tabs = findFirstTabbedPane(mainRef[0]);
                 TestAssert.assertNotNull(tabs, "MainAppFrame must contain JTabbedPane");
@@ -67,10 +74,12 @@ public final class UiSmokeTest {
             Thread.sleep(500L);
         } finally {
             SwingUtilities.invokeAndWait(() -> {
+                if (customerRef[0] != null) customerRef[0].dispose();
                 if (mainRef[0] != null) mainRef[0].dispose();
                 if (loginRef[0] != null) loginRef[0].dispose();
                 if (monitorRef[0] != null) monitorRef[0].dispose();
             });
+            guestClient.disconnect();
             if (ctxRef[0] != null) ctxRef[0].shutdown();
             rmiServer.stopAndUnexport();
             tcpServer.stop();

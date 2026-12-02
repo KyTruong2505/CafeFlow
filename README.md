@@ -27,6 +27,10 @@ Yêu cầu: **JDK 17 / JDK 21** (`java` và `javac` có sẵn trên `PATH`).
    ```powershell
    .\scripts\run-client.bat
    ```
+3. **Mở Kiosk Khách tự đặt món tại bàn** (nhấn nút `+ Mở Kiosk Khách đặt món` trên cửa sổ Server, chọn bàn ở màn hình đăng nhập, hoặc chạy):
+   ```powershell
+   .\scripts\run-customer.bat B01
+   ```
 
 ---
 
@@ -62,12 +66,14 @@ Mật khẩu mặc định cho tất cả tài khoản demo là **`123456`** (đ
 ## 4. Kịch bản Demo khi Bảo vệ
 
 1. **Khởi động Server (`run-server.bat`)**: Cho giảng viên xem cửa sổ *CaféFlow Server Engine* hiển thị IP LAN (`InetAddress`), cổng TCP `8888`, Multicast `239.255.10.10:9876`, và RMI `1099`.
-2. **Mở 3 Client cùng lúc (`phucvu`, `phache`, `thungan`)**: Ở màn hình đăng nhập bấm **"Tìm Server LAN (UDP Multicast)"** để tự điền IP/Port từ gói beacon Multicast.
-3. **Phối hợp thời gian thực đa tuyến TCP**:
-   - `phucvu` chọn Bàn 01 → chọn món + Size/Topping/Ghi chú → bấm **Gửi đơn xuống Pha chế**.
+2. **Mở Client POS & Kiosk Khách tự đặt món**:
+   - Mở `phucvu`, `phache`, `thungan` qua `+ Mở 1 Client POS` (ở màn hình đăng nhập có thể bấm **"Tìm Server LAN (UDP Multicast)"** để tự điền IP/Port từ gói beacon Multicast).
+   - Mở thêm **Kiosk Khách tự đặt món** cho `B01` (nút **`+ Mở Kiosk Khách đặt món`** trên Server hoặc chọn `B01` → **`Khách tự đặt món tại bàn`** ở màn hình đăng nhập).
+3. **Phối hợp thời gian thực đa tuyến TCP (bao gồm Khách tự đặt món)**:
+   - Khách tại bàn `B01` tự chọn món + Size/Topping/Ghi chú → bấm **Đặt món ngay** (hoặc `phucvu` tạo đơn).
    - Bấm **"Test gửi trùng mã"** ngay bên cạnh: Server trả về `duplicate = true` và `ServerMonitorFrame` log `IDEMPOTENCY`, chỉ có **1 đơn duy nhất** được tạo.
-   - `phache` thấy món mới xuất hiện ngay lập tức (nhờ `PushEventPacket`), bấm **Bắt đầu pha chế → Hoàn tất (Sẵn sàng)**.
-   - `phucvu` gọi thêm **Lượt #2** cho cùng Bàn 01 (giữ nguyên Lượt #1), giao món và bấm **Yêu cầu TT**.
+   - `phache` thấy món mới xuất hiện ngay lập tức (nhờ `PushEventPacket`), bấm **Bắt đầu pha chế → Hoàn tất (Sẵn sàng)**; màn hình Khách và Phục vụ cùng cập nhật trạng thái tức thì.
+   - Khách (hoặc `phucvu`) có thể gọi thêm **Lượt #2** cho cùng Bàn 01 (giữ nguyên Lượt #1), sau đó bấm **Gọi nhân viên / Yêu cầu thanh toán**.
 4. **Kiểm tra mất mạng & đồng bộ lại**: Bấm **Mô phỏng rớt mạng** trên 1 client, thao tác từ client khác, rồi bấm **Kết nối lại ngay** → Client tự khôi phục phiên và kéo lại snapshot mới nhất.
 5. **Thanh toán & Báo cáo Java RMI**:
    - `thungan` thu tiền mặt (tính tiền thừa) và mở **Xem / In hóa đơn** (đã lưu file UTF-8 tại `data/receipts/`).

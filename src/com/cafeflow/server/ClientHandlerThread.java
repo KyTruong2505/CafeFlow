@@ -7,6 +7,7 @@ import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.protocol.ActionType;
 import com.cafeflow.common.protocol.ProtocolPayloads.CancelItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CreateOrderRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.ProcessPaymentRequest;
@@ -43,6 +44,7 @@ public class ClientHandlerThread extends Thread {
     private volatile String username = "(Chưa đăng nhập)";
     private volatile String rolesLabel = "-";
     private volatile boolean authenticated = false;
+    private volatile String guestTableId = null;
 
     public ClientHandlerThread(Socket socket, CafeStore store, TcpServerEngine engine, int seq) {
         super("TCP-Client-" + seq);
@@ -197,6 +199,46 @@ public class ClientHandlerThread extends Thread {
                     response = ResponsePacket.ok(corrId, reqId, false, "OK",
                             engine.buildMonitorSnapshot(), store.getStateVersion());
                 }
+                case CUSTOMER_JOIN_TABLE -> {
+                    String tableCodeOrId = (String) req.getPayload();
+                    CustomerJoinResult join = store.joinTableAsCustomer(tableCodeOrId);
+                    this.guestTableId = join.table.getId();
+                    this.authenticated = false;
+                    this.username = "Khách@" + join.table.getCode();
+                    this.rolesLabel = "Khách tự gọi món";
+                    engine.log("GUEST", "Khách kết nối Kiosk " + join.table.getName() + " từ " + getRemoteEndpoint());
+                    engine.notifyMonitor();
+                    response = ResponsePacket.ok(corrId, reqId, false, "Đã kết nối " + join.table.getName(),
+                            join, join.customerSnapshot.getStateVersion());
+                }
+                case CUSTOMER_SYNC_TABLE -> {
+                    var custSnap = store.getCustomerTableSnapshot(token);
+                    this.guestTableId = custSnap.getTable().getId();
+                    this.authenticated = false;
+                    this.username = "Khách@" + custSnap.getTable().getCode();
+                    this.rolesLabel = "Khách tự gọi món";
+                    engine.notifyMonitor();
+                    response = ResponsePacket.ok(corrId, reqId, false, "Đã đồng bộ bàn " + custSnap.getTable().getName(),
+                            custSnap, custSnap.getStateVersion());
+                }
+                case CUSTOMER_CREATE_ORDER -> {
+                    CreateOrderRequest orderReq = (CreateOrderRequest) req.getPayload();
+                    StoreActionResult<Order> res = store.customerCreateOrder(token, reqId, orderReq);
+                    if (res.duplicate) {
+                        engine.log("IDEMPOTENCY", "Chặn khách gửi trùng đơn reqId=" + reqId + " (" + username + ")");
+                    } else {
+                        engine.log("GUEST-ORDER", res.message);
+                    }
+                    response = toResponse(corrId, reqId, res);
+                    pushType = res.pushType;
+                    pushSummary = res.message;
+                }
+                case CUSTOMER_REQUEST_PAYMENT -> {
+                    var res = store.customerRequestPayment(token, reqId);
+                    response = toResponse(corrId, reqId, res);
+                    pushType = res.pushType;
+                    pushSummary = res.message;
+                }
                 default -> response = ResponsePacket.fail(
                         corrId, reqId, "UNSUPPORTED_ACTION", "Thao tác không được hỗ trợ", store.getStateVersion());
             }
@@ -225,6 +267,16 @@ public class ClientHandlerThread extends Thread {
     public void sendPushIfAuthenticated(PushEventPacket pushPacket) {
         if (authenticated && running) {
             sendPacket(pushPacket);
+        }
+    }
+
+    public String getGuestTableId() {
+        return guestTableId;
+    }
+
+    public void sendCustomerPushIfGuest(PushEventPacket customerPush) {
+        if (guestTableId != null && !authenticated && running) {
+            sendPacket(customerPush);
         }
     }
 

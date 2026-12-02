@@ -4,6 +4,7 @@ import com.cafeflow.common.model.AuditLogEntry;
 import com.cafeflow.common.model.CafeDatabaseSnapshot;
 import com.cafeflow.common.model.CafeStateSnapshot;
 import com.cafeflow.common.model.CafeTable;
+import com.cafeflow.common.model.CustomerTableSnapshot;
 import com.cafeflow.common.model.DashboardReport;
 import com.cafeflow.common.model.DashboardReport.CancelledItemInfo;
 import com.cafeflow.common.model.DashboardReport.TopSellingItem;
@@ -26,6 +27,7 @@ import com.cafeflow.common.model.TableStatus;
 import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.protocol.ProtocolPayloads.CancelItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CreateOrderRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.OrderItemDraft;
 import com.cafeflow.common.protocol.ProtocolPayloads.ProcessPaymentRequest;
@@ -77,6 +79,7 @@ public class CafeStore {
 
     private final PersistenceManager persistenceManager;
     private final Map<String, String> activeAuthTokens = new HashMap<>();
+    private final Map<String, String> guestTokens = new HashMap<>();
 
     private long stateVersion;
     private long idSequence;
@@ -386,6 +389,111 @@ public class CafeStore {
             String requestId,
             CreateOrderRequest req) {
         UserAccount actor = requireRole(authToken, Role.WAITER, Role.MANAGER);
+        return createOrderInternal(actor.getId(), actor.getFullName(), actor, requestId, req);
+    }
+
+    public synchronized CustomerJoinResult joinTableAsCustomer(String tableCodeOrId) {
+        String raw = requireText(tableCodeOrId, "Vui lòng nhập hoặc chọn mã bàn (VD: B01)");
+        String clean = raw.replace("cafeflow://table/", "").trim();
+        CafeTable table = tables.stream()
+                .filter(t -> t.getId().equalsIgnoreCase(clean)
+                        || t.getCode().equalsIgnoreCase(clean)
+                        || t.getName().equalsIgnoreCase(clean))
+                .findFirst()
+                .orElseThrow(() -> new StoreException("NOT_FOUND", "Không tìm thấy bàn: " + clean));
+
+        if (table.getStatus() == TableStatus.CLEANING) {
+            throw new StoreException("INVALID_STATE", table.getName() + " đang được dọn, vui lòng đợi nhân viên");
+        }
+        String guestToken = "GUEST-" + UUID.randomUUID().toString();
+        guestTokens.put(guestToken, table.getId());
+        recordAudit(null, "CUSTOMER_JOIN_TABLE", table.getName(), "Khách kết nối tự gọi món tại " + table.getName());
+        return new CustomerJoinResult(
+                guestToken,
+                table.deepCopy(),
+                copyCategories(),
+                copyMenuItems(),
+                buildCustomerSnapshot(table));
+    }
+
+    public synchronized String findGuestTableId(String guestToken) {
+        if (guestToken == null || guestToken.isBlank()) {
+            return null;
+        }
+        return guestTokens.get(guestToken);
+    }
+
+    public synchronized CustomerTableSnapshot getCustomerTableSnapshot(String guestToken) {
+        String tableId = requireGuestTable(guestToken);
+        return buildCustomerSnapshot(findTableOrThrow(tableId));
+    }
+
+    public synchronized CustomerTableSnapshot getCustomerTableSnapshotByTableId(String tableId) {
+        return buildCustomerSnapshot(findTableOrThrow(tableId));
+    }
+
+    public synchronized StoreActionResult<Order> customerCreateOrder(
+            String guestToken,
+            String requestId,
+            CreateOrderRequest req) {
+        String boundTableId = requireGuestTable(guestToken);
+        if (req == null || req.tableId == null || !boundTableId.equalsIgnoreCase(req.tableId)) {
+            throw new StoreException("FORBIDDEN", "Bạn chỉ có thể đặt món cho đúng bàn đang ngồi (" + boundTableId + ")");
+        }
+        CafeTable table = findTableOrThrow(boundTableId);
+        return createOrderInternal("GUEST-" + table.getId(), "Khách tại " + table.getName(), null, requestId, req);
+    }
+
+    public synchronized StoreActionResult<CafeTable> customerRequestPayment(
+            String guestToken,
+            String requestId) {
+        String boundTableId = requireGuestTable(guestToken);
+        CafeTable table = findTableOrThrow(boundTableId);
+        return requestPaymentInternal("GUEST-" + table.getId(), null, requestId, table.getId());
+    }
+
+    private String requireGuestTable(String guestToken) {
+        if (guestToken == null || guestToken.isBlank()) {
+            throw new StoreException("UNAUTHORIZED", "Thiếu mã phiên khách tại bàn");
+        }
+        String tableId = guestTokens.get(guestToken);
+        if (tableId == null) {
+            throw new StoreException("UNAUTHORIZED", "Phiên tự đặt món tại bàn không hợp lệ hoặc đã hết hạn");
+        }
+        return tableId;
+    }
+
+    private CustomerTableSnapshot buildCustomerSnapshot(CafeTable table) {
+        TableSession activeSession = null;
+        List<Order> tableOrders = new ArrayList<>();
+        if (table.getCurrentSessionId() != null) {
+            for (TableSession s : sessions) {
+                if (s.getId().equals(table.getCurrentSessionId())) {
+                    activeSession = s.deepCopy();
+                    break;
+                }
+            }
+            for (Order o : orders) {
+                if (o.getSessionId().equals(table.getCurrentSessionId())) {
+                    tableOrders.add(o.deepCopy());
+                }
+            }
+        }
+        return new CustomerTableSnapshot(
+                stateVersion,
+                table.deepCopy(),
+                activeSession,
+                copyCategories(),
+                copyMenuItems(),
+                tableOrders);
+    }
+
+    private StoreActionResult<Order> createOrderInternal(
+            String actorId,
+            String actorName,
+            UserAccount auditActor,
+            String requestId,
+            CreateOrderRequest req) {
         if (req == null || req.tableId == null || req.items == null || req.items.isEmpty()) {
             throw new StoreException("VALIDATION_ERROR", "Đơn gọi món phải có bàn và ít nhất 1 món");
         }
@@ -416,8 +524,8 @@ public class CafeStore {
                     nextId("SES"),
                     table.getId(),
                     table.getName(),
-                    actor.getId(),
-                    actor.getFullName(),
+                    actorId,
+                    actorName,
                     System.currentTimeMillis(),
                     SessionStatus.OPEN);
             sessions.add(session);
@@ -461,8 +569,8 @@ public class CafeStore {
                 table.getId(),
                 table.getName(),
                 roundNumber,
-                actor.getId(),
-                actor.getFullName(),
+                actorId,
+                actorName,
                 System.currentTimeMillis(),
                 validatedItems);
         orders.add(order);
@@ -472,9 +580,12 @@ public class CafeStore {
         stateVersion++;
 
         String msg = "Đã tạo đơn " + order.getId() + " (Lượt " + roundNumber + ") cho " + table.getName();
-        recordAudit(actor, "CREATE_ORDER", table.getName(), msg + " - " + validatedItems.size() + " dòng món");
+        UserAccount effectiveActor = auditActor != null
+                ? auditActor
+                : new UserAccount(actorId, actorId, actorName, "", EnumSet.noneOf(Role.class), true);
+        recordAudit(effectiveActor, "CREATE_ORDER", table.getName(), msg + " - " + validatedItems.size() + " dòng món");
         Order copy = order.deepCopy();
-        storeIdempotency(requestId, "CREATE_ORDER", actor.getId(), payloadHash, copy, msg);
+        storeIdempotency(requestId, "CREATE_ORDER", actorId, payloadHash, copy, msg);
         persist();
         return new StoreActionResult<>(copy, false, msg, PushEventType.ORDER_CREATED, stateVersion);
     }
@@ -606,6 +717,14 @@ public class CafeStore {
             String requestId,
             String tableId) {
         UserAccount actor = requireRole(authToken, Role.WAITER, Role.MANAGER);
+        return requestPaymentInternal(actor.getId(), actor, requestId, tableId);
+    }
+
+    private StoreActionResult<CafeTable> requestPaymentInternal(
+            String actorId,
+            UserAccount auditActor,
+            String requestId,
+            String tableId) {
         String cleanTableId = requireText(tableId, "Thiếu mã bàn");
         String payloadHash = FormatUtil.sha256Hex("REQ_PAY:" + cleanTableId);
 
@@ -629,9 +748,12 @@ public class CafeStore {
         stateVersion++;
 
         String msg = table.getName() + " đã chuyển sang Chờ thanh toán (" + FormatUtil.formatVnd(due) + ")";
-        recordAudit(actor, "REQUEST_PAYMENT", table.getName(), msg);
+        UserAccount effectiveActor = auditActor != null
+                ? auditActor
+                : new UserAccount(actorId, actorId, "Khách tại " + table.getName(), "", EnumSet.noneOf(Role.class), true);
+        recordAudit(effectiveActor, "REQUEST_PAYMENT", table.getName(), msg);
         CafeTable copy = table.deepCopy();
-        storeIdempotency(requestId, "REQUEST_PAYMENT", actor.getId(), payloadHash, copy, msg);
+        storeIdempotency(requestId, "REQUEST_PAYMENT", actorId, payloadHash, copy, msg);
         persist();
         return new StoreActionResult<>(copy, false, msg, PushEventType.TABLE_UPDATED, stateVersion);
     }

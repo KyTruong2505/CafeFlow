@@ -40,6 +40,7 @@ public final class CafeStoreTest {
         runner.run("CafeStore enforces item status transitions and cancellation permissions", CafeStoreTest::testStatusTransitionsAndCancelRules);
         runner.run("CafeStore guarantees idempotency for duplicate and conflicting requestIds", CafeStoreTest::testIdempotency);
         runner.run("CafeStore processes cash/transfer payments, refund, and excludes unpaid/refunded from report", CafeStoreTest::testPaymentRefundAndReports);
+        runner.run("CafeStore supports customer self-order with idempotency and table isolation", CafeStoreTest::testCustomerSelfOrder);
     }
 
     private static CafeStore newTempStore() throws Exception {
@@ -275,5 +276,46 @@ public final class CafeStoreTest {
         TestAssert.assertEquals(1, report.getPaidBillsCount(), "Report counts 1 paid bill");
         TestAssert.assertEquals(1, report.getRefundedBillsCount(), "Report counts 1 refunded bill");
         TestAssert.assertEquals(1, report.getActiveServingTablesCount(), "T05 still active serving");
+    }
+
+    private static void testCustomerSelfOrder() throws Exception {
+        CafeStore store = newTempStore();
+        var join = store.joinTableAsCustomer("B08");
+        TestAssert.assertEquals("T08", join.table.getId(), "B08 maps to table T08");
+        TestAssert.assertNotNull(join.guestToken, "Guest receives scoped token");
+
+        // Guest token MUST NOT access staff-only endpoints
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.getSnapshot(join.guestToken),
+                "Guest token cannot pull full staff snapshot");
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.openTable(join.guestToken, "G-STAFF", "T01"),
+                "Guest token cannot call staff openTable");
+
+        MenuItem drink = join.menuItems.get(0);
+        // Guest on T08 cannot tamper tableId to order into T01
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.customerCreateOrder(join.guestToken, "G-HACK-1",
+                        new CreateOrderRequest("T01", List.of(new OrderItemDraft(drink.getId(), 1, List.of(), "")))),
+                "Guest on T08 cannot place order for T01");
+
+        // Guest places order with idempotency
+        CreateOrderRequest req = new CreateOrderRequest(
+                "T08", List.of(new OrderItemDraft(drink.getId(), 2, List.of(), "Ít đá")));
+        var r1 = store.customerCreateOrder(join.guestToken, "GUEST-REQ-1", req);
+        var r2 = store.customerCreateOrder(join.guestToken, "GUEST-REQ-1", req);
+        TestAssert.assertFalse(r1.duplicate, "First guest order is new");
+        TestAssert.assertTrue(r2.duplicate, "Duplicate guest order prevented");
+        TestAssert.assertEquals(r1.data.getId(), r2.data.getId(), "Returns same order ID");
+
+        // Guest requests payment for T08
+        CafeTable updated = store.customerRequestPayment(join.guestToken, "GUEST-PAY-REQ").data;
+        TestAssert.assertEquals(TableStatus.WAITING_PAYMENT, updated.getStatus(), "Table moves to WAITING_PAYMENT");
+
+        // Staff sees the customer order in snapshot
+        String waiterToken = store.login("phucvu", "123456").authToken;
+        long t08Orders = store.getSnapshot(waiterToken).getOrders().stream()
+                .filter(o -> o.getTableId().equals("T08")).count();
+        TestAssert.assertEquals(1L, t08Orders, "Staff sees exactly 1 customer order on T08");
     }
 }

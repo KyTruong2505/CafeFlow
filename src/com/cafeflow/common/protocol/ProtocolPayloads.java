@@ -1,6 +1,10 @@
 package com.cafeflow.common.protocol;
 
 import com.cafeflow.common.model.CafeStateSnapshot;
+import com.cafeflow.common.model.CafeTable;
+import com.cafeflow.common.model.CustomerTableSnapshot;
+import com.cafeflow.common.model.MenuCategory;
+import com.cafeflow.common.model.MenuItem;
 import com.cafeflow.common.model.MenuOptionGroup;
 import com.cafeflow.common.model.OrderItemStatus;
 import com.cafeflow.common.model.PaymentMethod;
@@ -39,6 +43,28 @@ public final class ProtocolPayloads {
             this.authToken = authToken;
             this.user = user;
             this.snapshot = snapshot;
+        }
+    }
+
+    public static class CustomerJoinResult implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public final String guestToken;
+        public final CafeTable table;
+        public final List<MenuCategory> categories;
+        public final List<MenuItem> menuItems;
+        public final CustomerTableSnapshot customerSnapshot;
+
+        public CustomerJoinResult(
+                String guestToken,
+                CafeTable table,
+                List<MenuCategory> categories,
+                List<MenuItem> menuItems,
+                CustomerTableSnapshot customerSnapshot) {
+            this.guestToken = guestToken;
+            this.table = table;
+            this.categories = categories;
+            this.menuItems = menuItems;
+            this.customerSnapshot = customerSnapshot;
         }
     }
 

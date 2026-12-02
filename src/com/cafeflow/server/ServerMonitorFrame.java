@@ -83,10 +83,13 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
         JPanel rightButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightButtons.setOpaque(false);
         JButton btnSpawnClient = CafeTheme.caramelButton("+ Mở 1 Client POS");
-        btnSpawnClient.addActionListener(e -> launchClientWindow());
+        btnSpawnClient.addActionListener(e -> launchClientWindow(null));
+        JButton btnSpawnCustomer = CafeTheme.successButton("+ Mở Kiosk Khách đặt món");
+        btnSpawnCustomer.addActionListener(e -> launchCustomerKiosk());
         JButton btnRefresh = CafeTheme.secondaryButton("Làm mới");
         btnRefresh.addActionListener(e -> refreshMonitor());
         rightButtons.add(btnRefresh);
+        rightButtons.add(btnSpawnCustomer);
         rightButtons.add(btnSpawnClient);
 
         header.add(titleBox, BorderLayout.CENTER);
@@ -178,14 +181,31 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
         super.dispose();
     }
 
-    private void launchClientWindow() {
+    private void launchCustomerKiosk() {
+        Object tableChoice = JOptionPane.showInputDialog(
+                this,
+                "Chọn mã bàn cho Kiosk khách tự đặt món:",
+                "Mở Kiosk Khách hàng",
+                JOptionPane.QUESTION_MESSAGE,
+                null,
+                new Object[]{"B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10", "B11", "B12"},
+                "B01");
+        if (tableChoice != null) {
+            launchClientWindow("--customer=" + tableChoice);
+        }
+    }
+
+    private void launchClientWindow(String extraArg) {
         try {
             String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
             String classpath = System.getProperty("java.class.path");
-            new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8", "-cp", classpath, "com.cafeflow.client.CafeClientApp")
-                    .inheritIO()
-                    .start();
-            onNetworkLog("SYSTEM", "Đã mở thêm 1 tiến trình CaféFlow Client POS");
+            ProcessBuilder pb = extraArg == null
+                    ? new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8", "-cp", classpath, "com.cafeflow.client.CafeClientApp")
+                    : new ProcessBuilder(javaBin, "-Dfile.encoding=UTF-8", "-cp", classpath, "com.cafeflow.client.CafeClientApp", extraArg);
+            pb.inheritIO().start();
+            onNetworkLog("SYSTEM", extraArg == null
+                    ? "Đã mở thêm 1 tiến trình CaféFlow Client POS"
+                    : "Đã mở Kiosk Khách tự đặt món (" + extraArg + ")");
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "Không mở được Client: " + ex.getMessage(),
                     "Lỗi", JOptionPane.ERROR_MESSAGE);

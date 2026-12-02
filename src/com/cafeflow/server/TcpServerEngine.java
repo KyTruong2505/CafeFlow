@@ -92,6 +92,12 @@ public class TcpServerEngine {
         }
         for (ClientHandlerThread client : copy) {
             client.sendPushIfAuthenticated(packet);
+            String guestTableId = client.getGuestTableId();
+            if (guestTableId != null) {
+                var custSnap = store.getCustomerTableSnapshotByTableId(guestTableId);
+                client.sendCustomerPushIfGuest(new PushEventPacket(
+                        type, summary, custSnap.getStateVersion(), null, custSnap));
+            }
         }
 
         if (multicastBroadcaster != null) {

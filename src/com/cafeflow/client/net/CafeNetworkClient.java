@@ -1,8 +1,10 @@
 package com.cafeflow.client.net;
 
 import com.cafeflow.common.model.CafeStateSnapshot;
+import com.cafeflow.common.model.CustomerTableSnapshot;
 import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.protocol.ActionType;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.common.protocol.PushEventPacket;
@@ -55,6 +57,8 @@ public class CafeNetworkClient {
     private volatile String authToken;
     private volatile UserAccount currentUser;
     private volatile CafeStateSnapshot currentSnapshot;
+    private volatile CustomerTableSnapshot currentCustomerSnapshot;
+    private volatile boolean customerMode = false;
     private volatile ClientEventListener listener;
 
     public void setListener(ClientEventListener listener) {
@@ -89,6 +93,14 @@ public class CafeNetworkClient {
         return currentSnapshot;
     }
 
+    public CustomerTableSnapshot getCurrentCustomerSnapshot() {
+        return currentCustomerSnapshot;
+    }
+
+    public boolean isCustomerMode() {
+        return customerMode;
+    }
+
     public static boolean isHostReachable(String host, int timeoutMs) throws IOException {
         InetAddress addr = InetAddress.getByName(host);
         return addr.isReachable(timeoutMs);
@@ -110,7 +122,30 @@ public class CafeNetworkClient {
         this.authToken = result.authToken;
         this.currentUser = result.user;
         this.currentSnapshot = result.snapshot;
+        this.customerMode = false;
+        this.currentCustomerSnapshot = null;
         notifyConnectionState(true, "Đã kết nối TCP " + host + ":" + tcpPort);
+        return result;
+    }
+
+    public CustomerJoinResult connectAsCustomer(String host, int tcpPort, String tableCodeOrId) throws IOException {
+        this.host = host;
+        this.tcpPort = tcpPort;
+        this.intentionalClose = false;
+        openSocketAndStartReader();
+
+        ResponsePacket response = send(ActionType.CUSTOMER_JOIN_TABLE, UUID.randomUUID().toString(), tableCodeOrId);
+        if (!response.isSuccess()) {
+            disconnect();
+            throw new IOException(response.getMessage());
+        }
+        CustomerJoinResult result = (CustomerJoinResult) response.getData();
+        this.authToken = result.guestToken;
+        this.currentUser = null;
+        this.currentSnapshot = null;
+        this.currentCustomerSnapshot = result.customerSnapshot;
+        this.customerMode = true;
+        notifyConnectionState(true, "Khách kết nối TCP " + result.table.getName() + " (" + host + ":" + tcpPort + ")");
         return result;
     }
 
@@ -144,6 +179,9 @@ public class CafeNetworkClient {
                 } else if (obj instanceof PushEventPacket push) {
                     if (push.getSnapshot() != null) {
                         this.currentSnapshot = push.getSnapshot();
+                    }
+                    if (push.getCustomerSnapshot() != null) {
+                        this.currentCustomerSnapshot = push.getCustomerSnapshot();
                     }
                     logTraffic("TCP-PUSH", push.getEventType() + " (v" + push.getStateVersion() + "): " + push.getSummary());
                     if (listener != null) {
@@ -190,12 +228,27 @@ public class CafeNetworkClient {
 
     public CafeStateSnapshot reconnectAndSyncNow() throws IOException {
         if (host == null || authToken == null) {
-            throw new IOException("Chưa có phiên đăng nhập để đồng bộ lại");
+            throw new IOException("Chưa có phiên để đồng bộ lại");
         }
         intentionalClose = false;
         openSocketAndStartReader();
+        if (customerMode) {
+            CustomerTableSnapshot cs = syncCustomerTable();
+            notifyConnectionState(true, "Đã khôi phục kết nối & đồng bộ bàn v" + cs.getStateVersion());
+            return null;
+        }
         CafeStateSnapshot snap = syncState();
         notifyConnectionState(true, "Đã khôi phục kết nối & đồng bộ trạng thái v" + snap.getStateVersion());
+        return snap;
+    }
+
+    public CustomerTableSnapshot syncCustomerTable() throws IOException {
+        ResponsePacket res = send(ActionType.CUSTOMER_SYNC_TABLE, UUID.randomUUID().toString(), null);
+        if (!res.isSuccess()) {
+            throw new IOException(res.getMessage());
+        }
+        CustomerTableSnapshot snap = (CustomerTableSnapshot) res.getData();
+        this.currentCustomerSnapshot = snap;
         return snap;
     }
 

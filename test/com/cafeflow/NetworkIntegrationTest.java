@@ -38,6 +38,7 @@ public final class NetworkIntegrationTest {
         runner.run("UDP Multicast discovers running CaféFlow server on LAN/loopback", NetworkIntegrationTest::testMulticastDiscovery);
         runner.run("Java RMI executes manager reports, menu toggles, and rejects unauthorized roles", NetworkIntegrationTest::testRmiAdminAndRbac);
         runner.run("TCP Server handles concurrent parallel order bursts safely", NetworkIntegrationTest::testConcurrentBurstOrders);
+        runner.run("Customer self-order client sends orders over TCP and receives live Barista push updates", NetworkIntegrationTest::testCustomerSelfOrderTcpFlow);
     }
 
     private static void testTcpConcurrentAndIdempotency() throws Exception {
@@ -261,6 +262,68 @@ public final class NetworkIntegrationTest {
             for (CafeNetworkClient c : clients) {
                 c.disconnect();
             }
+            tcpServer.stop();
+        }
+    }
+
+    private static void testCustomerSelfOrderTcpFlow() throws Exception {
+        Path tempDir = Files.createTempDirectory("cafeflow-net-guest-");
+        CafeStore store = new CafeStore(new PersistenceManager(tempDir));
+        TcpServerEngine tcpServer = new TcpServerEngine(store, 0, null);
+        tcpServer.start();
+        int port = tcpServer.getListeningPort();
+
+        CafeNetworkClient guestClient = new CafeNetworkClient();
+        CafeNetworkClient baristaClient = new CafeNetworkClient();
+        try {
+            CountDownLatch baristaSawGuestOrder = new CountDownLatch(1);
+            CountDownLatch guestSawReady = new CountDownLatch(1);
+
+            baristaClient.setListener(new ClientEventListener() {
+                @Override
+                public void onPushEvent(PushEventPacket event) {
+                    if (event.getSnapshot() != null && event.getSnapshot().getOrders().stream()
+                            .anyMatch(o -> o.getTableId().equals("T03"))) {
+                        baristaSawGuestOrder.countDown();
+                    }
+                }
+            });
+
+            guestClient.setListener(new ClientEventListener() {
+                @Override
+                public void onPushEvent(PushEventPacket event) {
+                    if (event.getCustomerSnapshot() != null
+                            && event.getCustomerSnapshot().getTableOrders().stream()
+                                    .flatMap(o -> o.getItems().stream())
+                                    .anyMatch(i -> i.getStatus() == OrderItemStatus.READY)) {
+                        guestSawReady.countDown();
+                    }
+                }
+            });
+
+            baristaClient.connectAndLogin("127.0.0.1", port, "phache", "123456");
+            var joinRes = guestClient.connectAsCustomer("127.0.0.1", port, "B03");
+            TestAssert.assertEquals("T03", joinRes.table.getId(), "Guest joined B03 -> T03");
+
+            String itemId = joinRes.menuItems.get(0).getId();
+            ResponsePacket orderRes = guestClient.send(ActionType.CUSTOMER_CREATE_ORDER, "G-WIRE-1",
+                    new CreateOrderRequest("T03", List.of(new OrderItemDraft(itemId, 1, List.of(), "Nóng"))));
+            TestAssert.assertTrue(orderRes.isSuccess(), "Guest order over TCP succeeds");
+            TestAssert.assertTrue(baristaSawGuestOrder.await(3, TimeUnit.SECONDS),
+                    "Barista receives TCP push for customer self-order");
+
+            Order created = (Order) orderRes.getData();
+            String oiId = created.getItems().get(0).getId();
+            baristaClient.send(ActionType.UPDATE_ITEM_STATUS, "B-G1",
+                    new UpdateItemStatusRequest(created.getId(), oiId, OrderItemStatus.IN_PROGRESS));
+            baristaClient.send(ActionType.UPDATE_ITEM_STATUS, "B-G2",
+                    new UpdateItemStatusRequest(created.getId(), oiId, OrderItemStatus.READY));
+
+            TestAssert.assertTrue(guestSawReady.await(3, TimeUnit.SECONDS),
+                    "Customer self-order client receives live READY status push");
+        } finally {
+            guestClient.disconnect();
+            baristaClient.disconnect();
             tcpServer.stop();
         }
     }
