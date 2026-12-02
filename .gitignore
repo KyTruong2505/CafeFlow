@@ -1,0 +1,25 @@
+# Build output
+out/
+bin/
+build/
+*.class
+*.jar
+
+# Runtime data & logs
+data/
+*.dat
+*.dat.tmp
+*.log
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+nbproject/
+.classpath
+.project
+.settings/
+
+# OS
+Thumbs.db
+.DS_Store

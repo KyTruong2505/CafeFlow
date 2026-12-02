@@ -1,0 +1,94 @@
+package com.cafeflow;
+
+import com.cafeflow.client.net.CafeNetworkClient;
+import com.cafeflow.client.net.CafeRmiClient;
+import com.cafeflow.client.net.MulticastDiscoveryClient;
+import com.cafeflow.client.ui.CafeTheme;
+import com.cafeflow.client.ui.ClientContext;
+import com.cafeflow.client.ui.LoginFrame;
+import com.cafeflow.client.ui.MainAppFrame;
+import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
+import com.cafeflow.server.CafeAdminRemoteImpl;
+import com.cafeflow.server.CafeStore;
+import com.cafeflow.server.PersistenceManager;
+import com.cafeflow.server.ServerMonitorFrame;
+import com.cafeflow.server.TcpServerEngine;
+
+import javax.swing.JTabbedPane;
+import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public final class UiSmokeTest {
+    public static void runAll(TestRunner runner) {
+        runner.run("Swing ServerMonitorFrame, LoginFrame, and MainAppFrame initialize cleanly", UiSmokeTest::testSwingFramesMount);
+    }
+
+    private static void testSwingFramesMount() throws Exception {
+        if (GraphicsEnvironment.isHeadless()) {
+            System.out.println("  [SKIP-INFO] Headless environment detected");
+            return;
+        }
+        Path tempDir = Files.createTempDirectory("cafeflow-ui-smoke-");
+        CafeStore store = new CafeStore(new PersistenceManager(tempDir));
+        TcpServerEngine tcpServer = new TcpServerEngine(store, 0, null);
+        tcpServer.start();
+        int rmiPort = 12099;
+        CafeAdminRemoteImpl rmiServer = new CafeAdminRemoteImpl(store, tcpServer, null);
+        rmiServer.startRegistryAndBind("127.0.0.1", rmiPort);
+
+        CafeNetworkClient netClient = new CafeNetworkClient();
+        LoginResult login = netClient.connectAndLogin("127.0.0.1", tcpServer.getListeningPort(), "admin", "123456");
+
+        final ServerMonitorFrame[] monitorRef = new ServerMonitorFrame[1];
+        final LoginFrame[] loginRef = new LoginFrame[1];
+        final MainAppFrame[] mainRef = new MainAppFrame[1];
+        final ClientContext[] ctxRef = new ClientContext[1];
+
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                CafeTheme.applyGlobalLookAndFeel();
+                monitorRef[0] = new ServerMonitorFrame(tcpServer, () -> {});
+                loginRef[0] = new LoginFrame();
+
+                CafeRmiClient rmiClient = new CafeRmiClient("127.0.0.1", rmiPort);
+                MulticastDiscoveryClient mcastClient = new MulticastDiscoveryClient();
+                ctxRef[0] = new ClientContext(netClient, rmiClient, mcastClient, login.user, login.snapshot, 19877);
+                mainRef[0] = new MainAppFrame(ctxRef[0]);
+
+                JTabbedPane tabs = findFirstTabbedPane(mainRef[0]);
+                TestAssert.assertNotNull(tabs, "MainAppFrame must contain JTabbedPane");
+                TestAssert.assertEquals(5, tabs.getTabCount(), "Admin user must see all 5 tabs");
+            });
+            // Wait briefly for initial RMI SwingWorker inside ManagerPanel to complete cleanly
+            Thread.sleep(500L);
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                if (mainRef[0] != null) mainRef[0].dispose();
+                if (loginRef[0] != null) loginRef[0].dispose();
+                if (monitorRef[0] != null) monitorRef[0].dispose();
+            });
+            if (ctxRef[0] != null) ctxRef[0].shutdown();
+            rmiServer.stopAndUnexport();
+            tcpServer.stop();
+        }
+    }
+
+    private static JTabbedPane findFirstTabbedPane(Container root) {
+        for (Component c : root.getComponents()) {
+            if (c instanceof JTabbedPane tp) {
+                return tp;
+            }
+            if (c instanceof Container child) {
+                JTabbedPane found = findFirstTabbedPane(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+}
