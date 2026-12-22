@@ -16,6 +16,7 @@ import com.cafeflow.common.model.TableStatus;
 import com.cafeflow.common.protocol.ActionType;
 import com.cafeflow.common.protocol.NetworkConstants;
 import com.cafeflow.common.protocol.ProtocolPayloads.CreateOrderRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerCallStaffRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.OrderItemDraft;
 import com.cafeflow.common.protocol.PushEventPacket;
@@ -83,6 +84,7 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
     }
 
     private final CafeNetworkClient netClient;
+    private final String kioskDeviceId = "KIOSK-" + UUID.randomUUID();
     private String serverHost;
     private int serverPort;
 
@@ -174,12 +176,12 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
 
         JPanel titles = new JPanel(new GridLayout(2, 1, 2, 4));
         titles.setOpaque(false);
-        JLabel heroTitle = new JLabel("CHÀO MỪNG ĐẾN VỚI CAFÉFLOW");
+        JLabel heroTitle = new JLabel("CaféFlow");
         heroTitle.setFont(CafeTheme.FONT_HERO);
-        heroTitle.setForeground(new Color(246, 211, 171));
-        JLabel heroSub = new JLabel("Chạm vào bàn bạn đang ngồi để xem thực đơn và đặt món trực tiếp");
+        heroTitle.setForeground(Color.WHITE);
+        JLabel heroSub = new JLabel("Chọn bàn đang ngồi để xem thực đơn và gọi món tại chỗ");
         heroSub.setFont(CafeTheme.FONT_SECTION);
-        heroSub.setForeground(new Color(235, 224, 212));
+        heroSub.setForeground(new Color(205, 198, 190));
         titles.add(heroTitle);
         titles.add(heroSub);
 
@@ -244,12 +246,15 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
 
         JPanel rightBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
         rightBar.setOpaque(false);
-        JButton btnRefresh = CafeTheme.caramelButton("Làm mới");
+        JButton btnCallStaff = CafeTheme.caramelButton("Gọi nhân viên");
+        btnCallStaff.addActionListener(e -> openCallStaffDialog());
+        JButton btnRefresh = CafeTheme.ghostDarkButton("Làm mới");
         btnRefresh.addActionListener(e -> syncCustomerAsync());
         JButton btnSwitchTable = CafeTheme.ghostDarkButton("Đổi bàn");
         btnSwitchTable.addActionListener(e -> returnToTableSelection());
         rightBar.add(lblOrderTableBadge);
         rightBar.add(lblOrderConnBadge);
+        rightBar.add(btnCallStaff);
         rightBar.add(btnRefresh);
         rightBar.add(btnSwitchTable);
 
@@ -396,8 +401,10 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
                 continue;
             }
             boolean cleaning = t.getStatus() == TableStatus.CLEANING;
+            boolean lockedOther = t.isQrLocked();
+            boolean blocked = cleaning || lockedOther;
             JPanel card = new CafeTheme.RoundedPanel(14,
-                    cleaning ? new Color(243, 240, 236) : Color.WHITE,
+                    blocked ? new Color(242, 240, 236) : Color.WHITE,
                     CafeTheme.BORDER_WARM);
             card.setLayout(new BorderLayout(8, 10));
             card.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
@@ -406,34 +413,36 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
             top.setOpaque(false);
             JLabel lblName = new JLabel(t.getName());
             lblName.setFont(CafeTheme.FONT_TITLE);
-            lblName.setForeground(cleaning ? CafeTheme.TEXT_MUTED : CafeTheme.ACCENT_ESPRESSO);
-            JLabel lblCode = new JLabel(t.getCode());
-            lblCode.setFont(CafeTheme.FONT_BODY_BOLD);
+            lblName.setForeground(blocked ? CafeTheme.TEXT_MUTED : CafeTheme.ACCENT_ESPRESSO);
+            JLabel lblCode = new JLabel(t.getArea());
+            lblCode.setFont(CafeTheme.FONT_SMALL);
             lblCode.setForeground(CafeTheme.TEXT_MUTED);
             top.add(lblName, BorderLayout.WEST);
             top.add(lblCode, BorderLayout.EAST);
 
-            JLabel lblMeta = new JLabel(t.getArea() + " - " + t.getSeats() + " chỗ ngồi");
+            JLabel lblMeta = new JLabel(t.getSeats() + " chỗ ngồi");
             lblMeta.setFont(CafeTheme.FONT_BODY);
             lblMeta.setForeground(CafeTheme.TEXT_MUTED);
 
-            String friendlyStatus = switch (t.getStatus()) {
-                case AVAILABLE -> "Bàn trống - Sẵn sàng";
-                case SERVING -> "Đang có khách (gọi thêm)";
-                case WAITING_PAYMENT -> "Đang chờ thanh toán";
-                case CLEANING -> "Đang dọn bàn";
-            };
+            String friendlyStatus = lockedOther
+                    ? "Đang gọi món trên máy khác"
+                    : switch (t.getStatus()) {
+                        case AVAILABLE -> "Bàn trống";
+                        case SERVING -> "Đang phục vụ";
+                        case WAITING_PAYMENT -> "Chờ thanh toán";
+                        case CLEANING -> "Đang dọn bàn";
+                    };
             JLabel statusBadge = CafeTheme.createBadge(
                     friendlyStatus,
-                    CafeTheme.tableForeground(t.getStatus()),
-                    CafeTheme.tableBackground(t.getStatus()),
+                    lockedOther ? CafeTheme.RED_FG : CafeTheme.tableForeground(t.getStatus()),
+                    lockedOther ? CafeTheme.RED_BG : CafeTheme.tableBackground(t.getStatus()),
                     true);
 
             JPanel bottom = new JPanel(new BorderLayout(6, 0));
             bottom.setOpaque(false);
             bottom.add(statusBadge, BorderLayout.WEST);
-            if (!cleaning) {
-                JLabel actionHint = new JLabel("Chạm để chọn");
+            if (!blocked) {
+                JLabel actionHint = new JLabel("Chọn bàn");
                 actionHint.setFont(CafeTheme.FONT_SMALL_BOLD);
                 actionHint.setForeground(CafeTheme.ACCENT_CARAMEL);
                 bottom.add(actionHint, BorderLayout.EAST);
@@ -504,9 +513,9 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
             @Override
             protected CustomerJoinResult doInBackground() throws Exception {
                 if (!netClient.isConnected()) {
-                    return netClient.connectAsCustomer(serverHost, serverPort, tableCode);
+                    return netClient.connectAsCustomer(serverHost, serverPort, tableCode, null, kioskDeviceId, "Màn hình tại bàn");
                 }
-                return netClient.joinTableOnExistingConnection(tableCode);
+                return netClient.joinTableOnExistingConnection(tableCode, null, kioskDeviceId, "Màn hình tại bàn");
             }
 
             @Override
@@ -579,8 +588,8 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
         if (snap == null) return;
         this.snapshot = snap;
         CafeTable t = snap.getTable();
-        lblHeaderTitle.setText("CAFÉFLOW - " + t.getName().toUpperCase());
-        lblHeaderSub.setText(t.getArea() + " - " + t.getSeats() + " chỗ ngồi | Thực đơn trực tiếp tại bàn");
+        lblHeaderTitle.setText("CaféFlow  ·  " + t.getName());
+        lblHeaderSub.setText(t.getArea() + " · " + t.getSeats() + " chỗ ngồi");
 
         String tblText = switch (t.getStatus()) {
             case AVAILABLE -> "Bàn trống";
@@ -917,6 +926,53 @@ public class CustomerAppFrame extends JFrame implements ClientEventListener {
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(CustomerAppFrame.this,
                             "Không thể gửi yêu cầu lúc này: " + ex.getMessage(),
+                            "Thông báo", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private void openCallStaffDialog() {
+        if (snapshot == null) return;
+        String[] reasons = {"Xin thêm đá", "Xin khăn giấy", "Hỏi mật khẩu Wi-Fi", "Nhờ nhân viên tới bàn"};
+        String chosen = (String) JOptionPane.showInputDialog(
+                this,
+                "Chọn nội dung cần nhân viên hỗ trợ tại " + snapshot.getTable().getName() + ":",
+                "Gọi nhân viên",
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                reasons,
+                reasons[0]);
+        if (chosen == null || chosen.isBlank()) {
+            return;
+        }
+        new SwingWorker<ResponsePacket, Void>() {
+            @Override
+            protected ResponsePacket doInBackground() throws Exception {
+                ResponsePacket res = netClient.send(
+                        ActionType.CUSTOMER_CALL_STAFF, newRequestId(), new CustomerCallStaffRequest(chosen));
+                if (res.isSuccess()) {
+                    snapshot = netClient.syncCustomerTable();
+                }
+                return res;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ResponsePacket res = get();
+                    if (res.isSuccess()) {
+                        applySnapshot(snapshot);
+                        JOptionPane.showMessageDialog(CustomerAppFrame.this,
+                                "Đã báo nhân viên: " + chosen,
+                                "Đã gửi yêu cầu", JOptionPane.INFORMATION_MESSAGE);
+                    } else {
+                        JOptionPane.showMessageDialog(CustomerAppFrame.this,
+                                res.getMessage(), "Thông báo", JOptionPane.WARNING_MESSAGE);
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(CustomerAppFrame.this,
+                            "Không gửi được yêu cầu: " + ex.getMessage(),
                             "Thông báo", JOptionPane.WARNING_MESSAGE);
                 }
             }

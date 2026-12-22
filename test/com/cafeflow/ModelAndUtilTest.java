@@ -8,14 +8,21 @@ import com.cafeflow.common.model.Role;
 import com.cafeflow.common.model.SelectedOption;
 import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.util.FormatUtil;
+import com.cafeflow.common.util.LanAddressUtil;
 import com.cafeflow.common.util.PasswordUtil;
+import com.cafeflow.common.util.QrCodeGenerator;
+import com.cafeflow.common.util.SimpleJson;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class ModelAndUtilTest {
     public static void runAll(TestRunner runner) {
@@ -24,6 +31,9 @@ public final class ModelAndUtilTest {
         runner.run("OrderItem computes unitFinalPrice and lineTotal from options", ModelAndUtilTest::testOrderItemPricing);
         runner.run("Order aggregates status from item statuses", ModelAndUtilTest::testOrderStatusAggregation);
         runner.run("UserAccount supports multi-role and hides passwordHash on serialization", ModelAndUtilTest::testUserSerialization);
+        runner.run("QrCodeGenerator builds valid ISO QR matrix, zero-syndrome Reed-Solomon, SVG and BufferedImage", ModelAndUtilTest::testQrCodeGenerator);
+        runner.run("SimpleJson parses and stringifies nested UTF-8 objects and arrays accurately", ModelAndUtilTest::testSimpleJsonRoundTrip);
+        runner.run("LanAddressUtil detects valid IPv4 LAN address and normalizes custom domain URLs", ModelAndUtilTest::testLanAddressUtil);
     }
 
     private static void testPasswordHashing() {
@@ -104,5 +114,75 @@ public final class ModelAndUtilTest {
             TestAssert.assertTrue(deserialized.hasRole(Role.CASHIER), "Roles serialized");
             TestAssert.assertEquals(null, deserialized.getPasswordHash(), "Safe copy must not expose password hash");
         }
+    }
+
+    private static void testQrCodeGenerator() {
+        byte[] sample = "http://192.168.1.20:8080/q/B01?k=a1b2c3d4e5".getBytes(StandardCharsets.UTF_8);
+        int eccLen = 15;
+        byte[] ecc = QrCodeGenerator.computeReedSolomonRemainder(sample, eccLen);
+        TestAssert.assertEquals(eccLen, ecc.length, "Reed-Solomon ECC length matches degree");
+        byte[] codeword = new byte[sample.length + ecc.length];
+        System.arraycopy(sample, 0, codeword, 0, sample.length);
+        System.arraycopy(ecc, 0, codeword, sample.length, ecc.length);
+        for (int i = 0; i < eccLen; i++) {
+            TestAssert.assertEquals(0, QrCodeGenerator.gfEvalPoly(codeword, i),
+                    "Reed-Solomon codeword syndrome must be 0 at root alpha^" + i);
+        }
+
+        String url = "https://order.cafeflow.vn/q/B08?k=9f8e7d6c5b";
+        boolean[][] matrix = QrCodeGenerator.encodeText(url);
+        int n = matrix.length;
+        TestAssert.assertTrue(n >= 21 && (n - 17) % 4 == 0, "QR matrix dimension must equal 17 + 4*version");
+        TestAssert.assertEquals(n, matrix[0].length, "QR matrix is square");
+
+        // Top-left, top-right, bottom-left 7x7 finder outer corners & centers must be dark
+        TestAssert.assertTrue(matrix[0][0] && matrix[3][3] && matrix[6][6], "Top-left finder pattern present");
+        TestAssert.assertTrue(matrix[0][n - 1] && matrix[3][n - 4] && matrix[6][n - 7], "Top-right finder pattern present");
+        TestAssert.assertTrue(matrix[n - 1][0] && matrix[n - 4][3] && matrix[n - 7][6], "Bottom-left finder pattern present");
+        // Always-dark module at (n - 8, 8)
+        TestAssert.assertTrue(matrix[n - 8][8], "ISO dark module at (4V+9, 8) is set");
+
+        String svg = QrCodeGenerator.toSvg(url, 4);
+        TestAssert.assertTrue(svg.startsWith("<svg") && svg.contains("<path"), "QR SVG renders vector path");
+        BufferedImage img = QrCodeGenerator.toBufferedImage(url, 6, 4);
+        TestAssert.assertEquals((n + 8) * 6, img.getWidth(), "QR BufferedImage width includes quiet zone * scale");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testSimpleJsonRoundTrip() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("tableCode", "B05");
+        payload.put("note", "Ít đá, \"không đường\"\nThêm trân châu");
+        payload.put("total", 65000L);
+        payload.put("locked", true);
+        payload.put("items", List.of(
+                Map.of("id", "M-01", "qty", 2),
+                Map.of("id", "M-03", "qty", 1)));
+
+        String json = SimpleJson.stringify(payload);
+        Map<String, Object> parsed = SimpleJson.parseObject(json);
+        TestAssert.assertEquals("B05", parsed.get("tableCode"), "String field round-trips");
+        TestAssert.assertEquals("Ít đá, \"không đường\"\nThêm trân châu", parsed.get("note"), "Escaped UTF-8 string round-trips");
+        TestAssert.assertEquals(65000L, ((Number) parsed.get("total")).longValue(), "Number round-trips");
+        TestAssert.assertEquals(Boolean.TRUE, parsed.get("locked"), "Boolean round-trips");
+        List<Object> items = (List<Object>) parsed.get("items");
+        TestAssert.assertEquals(2, items.size(), "Nested array round-trips");
+        TestAssert.assertEquals("M-01", ((Map<String, Object>) items.get(0)).get("id"), "Nested object field round-trips");
+    }
+
+    private static void testLanAddressUtil() {
+        String ip = LanAddressUtil.detectPreferredLanIp();
+        TestAssert.assertNotNull(ip, "Detected LAN IP is non-null");
+        TestAssert.assertTrue(!ip.isBlank(), "Detected LAN IP is non-blank");
+
+        TestAssert.assertEquals("http://192.168.1.50:8080",
+                LanAddressUtil.normalizeBaseUrl("", "192.168.1.50", 8080),
+                "Blank custom domain falls back to http://LAN:port");
+        TestAssert.assertEquals("https://menu.cafeflow.vn",
+                LanAddressUtil.normalizeBaseUrl("https://menu.cafeflow.vn/", "192.168.1.50", 8080),
+                "Custom HTTPS domain trims trailing slash");
+        TestAssert.assertEquals("http://cafe.local:8080",
+                LanAddressUtil.normalizeBaseUrl("cafe.local:8080", "192.168.1.50", 8080),
+                "Bare host:port gets http:// scheme prepended");
     }
 }

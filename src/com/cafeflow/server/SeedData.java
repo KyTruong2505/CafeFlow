@@ -16,9 +16,14 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.UUID;
 
 public final class SeedData {
     private SeedData() {
+    }
+
+    public static String newQrToken() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 10);
     }
 
     public static CafeDatabaseSnapshot createInitialDatabase() {
@@ -45,7 +50,9 @@ public final class SeedData {
             String code = String.format("B%02d", i);
             String id = String.format("T%02d", i);
             String name = String.format("Bàn %02d", i);
-            tables.add(new CafeTable(id, code, name, areas[i - 1], seats[i - 1], TableStatus.AVAILABLE, null));
+            tables.add(new CafeTable(
+                    id, code, name, areas[i - 1], seats[i - 1], TableStatus.AVAILABLE,
+                    null, newQrToken(), false, null, 0L));
         }
 
         List<MenuCategory> categories = List.of(

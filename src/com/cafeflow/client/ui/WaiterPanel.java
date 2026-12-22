@@ -15,6 +15,7 @@ import com.cafeflow.common.protocol.ActionType;
 import com.cafeflow.common.protocol.ProtocolPayloads.CancelItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CreateOrderRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.OrderItemDraft;
+import com.cafeflow.common.protocol.ProtocolPayloads.UnlockQrRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.UpdateItemStatusRequest;
 import com.cafeflow.common.util.FormatUtil;
 
@@ -87,8 +88,9 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
 
     private final JLabel lblSelectedTableHeader = new JLabel("Chọn bàn để phục vụ");
     private final JButton btnOpenTable = CafeTheme.primaryButton("Mở bàn");
-    private final JButton btnRequestPayment = CafeTheme.caramelButton("Yêu cầu TT");
+    private final JButton btnRequestPayment = CafeTheme.caramelButton("Chờ TT");
     private final JButton btnMarkCleaned = CafeTheme.successButton("Dọn xong");
+    private final JButton btnUnlockQr = CafeTheme.secondaryButton("Mở khóa QR");
 
     private final List<CartEntry> cart = new ArrayList<>();
     private String pendingRequestId = newRequestId();
@@ -139,14 +141,16 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         JScrollPane tablesScroll = new JScrollPane(tablesGrid);
         CafeTheme.styleScrollPane(tablesScroll);
 
-        JPanel tableActions = new JPanel(new GridLayout(1, 3, 6, 0));
+        JPanel tableActions = new JPanel(new GridLayout(2, 2, 6, 6));
         tableActions.setOpaque(false);
         btnOpenTable.addActionListener(e -> handleOpenTable());
         btnRequestPayment.addActionListener(e -> handleRequestPayment());
         btnMarkCleaned.addActionListener(e -> handleMarkCleaned());
+        btnUnlockQr.addActionListener(e -> handleUnlockQr());
         tableActions.add(btnOpenTable);
         tableActions.add(btnRequestPayment);
         tableActions.add(btnMarkCleaned);
+        tableActions.add(btnUnlockQr);
 
         leftCard.add(leftTop, BorderLayout.NORTH);
         leftCard.add(tablesScroll, BorderLayout.CENTER);
@@ -210,12 +214,11 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         cartCard.setLayout(new BorderLayout(0, 6));
         JPanel cartHead = new JPanel(new BorderLayout());
         cartHead.setOpaque(false);
-        JLabel cTitle = new JLabel("Giỏ gọi món mới (Lượt kế tiếp)");
+        JLabel cTitle = new JLabel("Giỏ gọi món mới");
         cTitle.setFont(CafeTheme.FONT_SECTION);
-        lblReqId.setFont(CafeTheme.FONT_MONO);
+        lblReqId.setFont(CafeTheme.FONT_SMALL);
         lblReqId.setForeground(CafeTheme.TEXT_MUTED);
         cartHead.add(cTitle, BorderLayout.WEST);
-        cartHead.add(lblReqId, BorderLayout.EAST);
 
         cartModel = new DefaultTableModel(new Object[]{"Món", "Tùy chỉnh / Ghi chú", "SL", "T.Tiền"}, 0) {
             @Override
@@ -363,16 +366,16 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
             }
             boolean isSelected = t.getId().equals(selectedTableId);
             JPanel card = new CafeTheme.RoundedPanel(10,
-                    isSelected ? new Color(252, 243, 232) : Color.WHITE,
+                    isSelected ? new Color(247, 239, 234) : Color.WHITE,
                     isSelected ? CafeTheme.ACCENT_CARAMEL : CafeTheme.BORDER_WARM);
             card.setLayout(new BorderLayout(4, 6));
             card.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
 
-            JLabel nameLbl = new JLabel(t.getName() + " (" + t.getSeats() + "g)");
+            JLabel nameLbl = new JLabel(t.getName());
             nameLbl.setFont(CafeTheme.FONT_BODY_BOLD);
-            JLabel areaLbl = new JLabel(t.getArea());
-            areaLbl.setFont(CafeTheme.FONT_SMALL);
-            areaLbl.setForeground(CafeTheme.TEXT_MUTED);
+            JLabel areaLbl = new JLabel(t.isQrLocked() ? "Khóa QR" : t.getArea());
+            areaLbl.setFont(CafeTheme.FONT_SMALL_BOLD);
+            areaLbl.setForeground(t.isQrLocked() ? CafeTheme.RED_FG : CafeTheme.TEXT_MUTED);
 
             JLabel badge = CafeTheme.createBadge(
                     t.getStatus().getDisplayName(),
@@ -564,9 +567,11 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
                 .filter(t -> t.getId().equals(selectedTableId)).findFirst().orElse(null);
         if (table == null) return;
 
-        lblSelectedTableHeader.setText(table.getName() + " — " + table.getStatus().getDisplayName());
+        String qrState = table.isQrLocked() ? " · Khóa QR" : "";
+        lblSelectedTableHeader.setText(table.getName() + " · " + table.getStatus().getDisplayName() + qrState);
         btnOpenTable.setEnabled(table.getStatus() == TableStatus.AVAILABLE);
         btnRequestPayment.setEnabled(table.getStatus() == TableStatus.SERVING);
+        btnUnlockQr.setText(table.isQrLocked() ? "Mở khóa QR" : "Đổi mã QR");
 
         orderedRefs.clear();
         orderedModel.setRowCount(0);
@@ -609,6 +614,33 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
 
     private void handleMarkCleaned() {
         context.sendAsync(this, ActionType.MARK_TABLE_CLEANED, newRequestId(), selectedTableId, null);
+    }
+
+    private void handleUnlockQr() {
+        CafeStateSnapshot snap = context.getSnapshot();
+        if (snap == null) return;
+        CafeTable table = snap.getTables().stream()
+                .filter(t -> t.getId().equals(selectedTableId)).findFirst().orElse(null);
+        if (table == null) return;
+
+        Object[] options = {"Chỉ mở khóa cho máy mới quét", "Mở khóa & Đổi mã QR mới", "Hủy"};
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                table.isQrLocked()
+                        ? (table.getName() + " đang khóa QR cho thiết bị khách (" + table.getQrLockedDeviceHint() + ").\nBạn muốn mở khóa để khách dùng thiết bị khác quét lại?")
+                        : ("Tạo mã QR mới cho " + table.getName() + " (mã QR cũ sẽ ngừng hiệu lực)?"),
+                "Quản lý khóa QR " + table.getName(),
+                JOptionPane.YES_NO_CANCEL_OPTION,
+                JOptionPane.QUESTION_MESSAGE,
+                null,
+                options,
+                options[0]);
+        if (choice == 0 || choice == 1) {
+            boolean rotate = (choice == 1);
+            context.sendAsync(this, ActionType.UNLOCK_TABLE_QR, newRequestId(),
+                    new UnlockQrRequest(selectedTableId, rotate),
+                    res -> JOptionPane.showMessageDialog(this, res.getMessage(), "Đã cập nhật QR", JOptionPane.INFORMATION_MESSAGE));
+        }
     }
 
     private void handleMarkServed() {

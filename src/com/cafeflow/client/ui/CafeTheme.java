@@ -46,28 +46,28 @@ public final class CafeTheme {
     public static final String FONT_MONO_FAMILY = resolveFontFamily(
             new String[]{"Consolas", "Courier New", "DejaVu Sans Mono", "Monospaced"}, Font.PLAIN);
 
-    public static final Color BG_CREAM = new Color(250, 246, 240);
+    public static final Color BG_CREAM = new Color(247, 246, 243);
     public static final Color BG_CARD = Color.WHITE;
-    public static final Color BG_SIDEBAR = new Color(43, 27, 19);
-    public static final Color BG_SUBTLE = new Color(242, 234, 224);
-    public static final Color ACCENT_CARAMEL = new Color(193, 107, 46);
-    public static final Color ACCENT_ESPRESSO = new Color(68, 40, 26);
-    public static final Color TEXT_DARK = new Color(34, 24, 19);
-    public static final Color TEXT_MUTED = new Color(112, 97, 88);
-    public static final Color BORDER_WARM = new Color(224, 212, 198);
+    public static final Color BG_SIDEBAR = new Color(28, 25, 23);
+    public static final Color BG_SUBTLE = new Color(239, 236, 230);
+    public static final Color ACCENT_CARAMEL = new Color(140, 74, 39);
+    public static final Color ACCENT_ESPRESSO = new Color(28, 25, 23);
+    public static final Color TEXT_DARK = new Color(28, 25, 23);
+    public static final Color TEXT_MUTED = new Color(120, 113, 108);
+    public static final Color BORDER_WARM = new Color(229, 225, 216);
 
-    public static final Color GREEN_FG = new Color(20, 118, 72);
-    public static final Color GREEN_BG = new Color(225, 245, 234);
-    public static final Color BLUE_FG = new Color(28, 78, 138);
-    public static final Color BLUE_BG = new Color(226, 238, 252);
+    public static final Color GREEN_FG = new Color(22, 101, 52);
+    public static final Color GREEN_BG = new Color(220, 252, 231);
+    public static final Color BLUE_FG = new Color(29, 78, 216);
+    public static final Color BLUE_BG = new Color(219, 234, 254);
     public static final Color AMBER_FG = new Color(180, 83, 9);
-    public static final Color AMBER_BG = new Color(254, 242, 198);
+    public static final Color AMBER_BG = new Color(254, 243, 199);
     public static final Color RED_FG = new Color(185, 28, 28);
     public static final Color RED_BG = new Color(254, 226, 226);
 
-    public static final Font FONT_HERO = new Font(FONT_UI_FAMILY, Font.BOLD, 28);
-    public static final Font FONT_TITLE = new Font(FONT_UI_FAMILY, Font.BOLD, 19);
-    public static final Font FONT_SECTION = new Font(FONT_UI_FAMILY, Font.BOLD, 15);
+    public static final Font FONT_HERO = new Font(FONT_UI_FAMILY, Font.BOLD, 25);
+    public static final Font FONT_TITLE = new Font(FONT_UI_FAMILY, Font.BOLD, 18);
+    public static final Font FONT_SECTION = new Font(FONT_UI_FAMILY, Font.BOLD, 14);
     public static final Font FONT_BODY = new Font(FONT_UI_FAMILY, Font.PLAIN, 13);
     public static final Font FONT_BODY_BOLD = new Font(FONT_UI_FAMILY, Font.BOLD, 13);
     public static final Font FONT_SMALL = new Font(FONT_UI_FAMILY, Font.PLAIN, 12);
@@ -199,7 +199,7 @@ public final class CafeTheme {
     }
 
     public static JButton ghostDarkButton(String text) {
-        return new CafeButton(text, new Color(72, 46, 33), Color.WHITE, new Color(110, 74, 55));
+        return new CafeButton(text, new Color(46, 42, 39), Color.WHITE, new Color(82, 76, 71));
     }
 
     public static JLabel createBadge(String text, Color fg, Color bg) {
@@ -248,12 +248,12 @@ public final class CafeTheme {
     }
 
     public static void styleTable(JTable table) {
-        table.setRowHeight(32);
+        table.setRowHeight(34);
         table.setFont(FONT_BODY);
         table.setForeground(TEXT_DARK);
         table.setBackground(Color.WHITE);
-        table.setGridColor(new Color(238, 230, 221));
-        table.setSelectionBackground(new Color(246, 230, 212));
+        table.setGridColor(new Color(241, 238, 232));
+        table.setSelectionBackground(new Color(247, 239, 234));
         table.setSelectionForeground(TEXT_DARK);
         table.setShowVerticalLines(false);
         table.setIntercellSpacing(new Dimension(0, 1));
@@ -261,9 +261,9 @@ public final class CafeTheme {
 
         JTableHeader header = table.getTableHeader();
         if (header != null) {
-            header.setFont(FONT_BODY_BOLD);
-            header.setBackground(BG_SUBTLE);
-            header.setForeground(ACCENT_ESPRESSO);
+            header.setFont(FONT_SMALL_BOLD);
+            header.setBackground(BG_CREAM);
+            header.setForeground(TEXT_MUTED);
             header.setPreferredSize(new Dimension(0, 34));
             header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER_WARM));
         }
@@ -274,9 +274,9 @@ public final class CafeTheme {
                     JTable tbl, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
                 JLabel c = (JLabel) super.getTableCellRendererComponent(tbl, value, isSelected, hasFocus, row, column);
                 c.setFont(FONT_BODY);
-                c.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+                c.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
                 if (!isSelected) {
-                    c.setBackground(row % 2 == 0 ? Color.WHITE : new Color(252, 249, 245));
+                    c.setBackground(Color.WHITE);
                 }
                 return c;
             }

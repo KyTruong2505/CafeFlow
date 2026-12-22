@@ -68,6 +68,41 @@ public final class ProtocolPayloads {
         }
     }
 
+    public static class CustomerJoinRequest implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public final String tableCodeOrId;
+        public final String qrToken;
+        public final String deviceId;
+        public final String deviceHint;
+
+        public CustomerJoinRequest(String tableCodeOrId, String qrToken, String deviceId, String deviceHint) {
+            this.tableCodeOrId = tableCodeOrId;
+            this.qrToken = qrToken;
+            this.deviceId = deviceId;
+            this.deviceHint = deviceHint;
+        }
+    }
+
+    public static class UnlockQrRequest implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public final String tableId;
+        public final boolean rotateToken;
+
+        public UnlockQrRequest(String tableId, boolean rotateToken) {
+            this.tableId = tableId;
+            this.rotateToken = rotateToken;
+        }
+    }
+
+    public static class CustomerCallStaffRequest implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public final String reason;
+
+        public CustomerCallStaffRequest(String reason) {
+            this.reason = reason;
+        }
+    }
+
     public static class OrderItemDraft implements Serializable {
         private static final long serialVersionUID = 1L;
         public final String menuItemId;

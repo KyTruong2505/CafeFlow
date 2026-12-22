@@ -7,11 +7,14 @@ import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.protocol.ActionType;
 import com.cafeflow.common.protocol.ProtocolPayloads.CancelItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CreateOrderRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerCallStaffRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.ProcessPaymentRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.RefundPaymentRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.UnlockQrRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.UpdateItemStatusRequest;
 import com.cafeflow.common.protocol.PushEventPacket;
 import com.cafeflow.common.protocol.PushEventType;
@@ -204,16 +207,29 @@ public class ClientHandlerThread extends Thread {
                     response = ResponsePacket.ok(corrId, reqId, false, "OK", list, store.getStateVersion());
                 }
                 case CUSTOMER_JOIN_TABLE -> {
-                    String tableCodeOrId = (String) req.getPayload();
-                    CustomerJoinResult join = store.joinTableAsCustomer(tableCodeOrId);
+                    CustomerJoinResult join;
+                    if (req.getPayload() instanceof CustomerJoinRequest joinReq) {
+                        if (joinReq.qrToken != null && !joinReq.qrToken.isBlank()) {
+                            join = store.joinTableViaQr(
+                                    joinReq.tableCodeOrId, joinReq.qrToken, joinReq.deviceId, joinReq.deviceHint);
+                        } else {
+                            join = store.joinTableAsCustomer(
+                                    joinReq.tableCodeOrId, joinReq.deviceId, joinReq.deviceHint);
+                        }
+                    } else {
+                        String tableCodeOrId = (String) req.getPayload();
+                        join = store.joinTableAsCustomer(tableCodeOrId);
+                    }
                     this.guestTableId = join.table.getId();
                     this.authenticated = false;
                     this.username = "Khách@" + join.table.getCode();
                     this.rolesLabel = "Khách tự gọi món";
-                    engine.log("GUEST", "Khách kết nối Kiosk " + join.table.getName() + " từ " + getRemoteEndpoint());
+                    engine.log("GUEST", "Khách kết nối " + join.table.getName() + " từ " + getRemoteEndpoint());
                     engine.notifyMonitor();
                     response = ResponsePacket.ok(corrId, reqId, false, "Đã kết nối " + join.table.getName(),
                             join, join.customerSnapshot.getStateVersion());
+                    pushType = PushEventType.TABLE_UPDATED;
+                    pushSummary = "Khách đang sử dụng QR tại " + join.table.getName();
                 }
                 case CUSTOMER_SYNC_TABLE -> {
                     var custSnap = store.getCustomerTableSnapshot(token);
@@ -239,6 +255,31 @@ public class ClientHandlerThread extends Thread {
                 }
                 case CUSTOMER_REQUEST_PAYMENT -> {
                     var res = store.customerRequestPayment(token, reqId);
+                    response = toResponse(corrId, reqId, res);
+                    pushType = res.pushType;
+                    pushSummary = res.message;
+                }
+                case CUSTOMER_CALL_STAFF -> {
+                    String reason = req.getPayload() instanceof CustomerCallStaffRequest cReq
+                            ? cReq.reason
+                            : String.valueOf(req.getPayload());
+                    var res = store.customerCallStaff(token, reqId, reason);
+                    engine.log("CALL", res.message);
+                    response = toResponse(corrId, reqId, res);
+                    pushType = res.pushType;
+                    pushSummary = res.message;
+                }
+                case UNLOCK_TABLE_QR -> {
+                    UnlockQrRequest uReq = (UnlockQrRequest) req.getPayload();
+                    var res = store.unlockTableQr(token, reqId, uReq.tableId, uReq.rotateToken);
+                    engine.log("QR", res.message + " (bởi " + username + ")");
+                    response = toResponse(corrId, reqId, res);
+                    pushType = res.pushType;
+                    pushSummary = res.message;
+                }
+                case RESOLVE_SERVICE_CALL -> {
+                    String callId = (String) req.getPayload();
+                    var res = store.resolveServiceCall(token, reqId, callId);
                     response = toResponse(corrId, reqId, res);
                     pushType = res.pushType;
                     pushSummary = res.message;

@@ -15,6 +15,7 @@ public class CustomerTableSnapshot implements Serializable {
     private final List<MenuCategory> categories;
     private final List<MenuItem> menuItems;
     private final List<Order> tableOrders;
+    private final List<ServiceCall> activeServiceCalls;
 
     public CustomerTableSnapshot(
             long stateVersion,
@@ -23,12 +24,24 @@ public class CustomerTableSnapshot implements Serializable {
             List<MenuCategory> categories,
             List<MenuItem> menuItems,
             List<Order> tableOrders) {
+        this(stateVersion, table, activeSession, categories, menuItems, tableOrders, List.of());
+    }
+
+    public CustomerTableSnapshot(
+            long stateVersion,
+            CafeTable table,
+            TableSession activeSession,
+            List<MenuCategory> categories,
+            List<MenuItem> menuItems,
+            List<Order> tableOrders,
+            List<ServiceCall> activeServiceCalls) {
         this.stateVersion = stateVersion;
         this.table = table;
         this.activeSession = activeSession;
         this.categories = categories;
         this.menuItems = menuItems;
         this.tableOrders = tableOrders;
+        this.activeServiceCalls = activeServiceCalls;
     }
 
     public long getStateVersion() {
@@ -53,5 +66,9 @@ public class CustomerTableSnapshot implements Serializable {
 
     public List<Order> getTableOrders() {
         return tableOrders;
+    }
+
+    public List<ServiceCall> getActiveServiceCalls() {
+        return activeServiceCalls == null ? List.of() : activeServiceCalls;
     }
 }

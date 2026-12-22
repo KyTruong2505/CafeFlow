@@ -16,17 +16,25 @@ import com.cafeflow.common.protocol.ProtocolPayloads.OrderItemDraft;
 import com.cafeflow.common.protocol.ProtocolPayloads.UpdateItemStatusRequest;
 import com.cafeflow.common.protocol.PushEventPacket;
 import com.cafeflow.common.protocol.ResponsePacket;
+import com.cafeflow.common.util.SimpleJson;
 import com.cafeflow.server.CafeAdminRemoteImpl;
 import com.cafeflow.server.CafeStore;
+import com.cafeflow.server.HttpSocketServer;
 import com.cafeflow.server.MulticastBroadcaster;
 import com.cafeflow.server.PersistenceManager;
 import com.cafeflow.server.TcpServerEngine;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.rmi.RemoteException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -40,6 +48,7 @@ public final class NetworkIntegrationTest {
         runner.run("TCP Server handles concurrent parallel order bursts safely", NetworkIntegrationTest::testConcurrentBurstOrders);
         runner.run("Customer self-order client sends orders over TCP and receives live Barista push updates", NetworkIntegrationTest::testCustomerSelfOrderTcpFlow);
         runner.run("Customer client fetches public table list over TCP before joining table", NetworkIntegrationTest::testCustomerPublicTableFetchOverTcp);
+        runner.run("HTTP ServerSocket serves QR menu, enforces single-device QR lock, syncs with TCP Barista, and supports Web POS", NetworkIntegrationTest::testHttpQrOrderingDeviceLockAndWebPosSync);
     }
 
     private static void testTcpConcurrentAndIdempotency() throws Exception {
@@ -344,6 +353,179 @@ public final class NetworkIntegrationTest {
         } finally {
             guest.disconnect();
             tcpServer.stop();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testHttpQrOrderingDeviceLockAndWebPosSync() throws Exception {
+        Path tempDir = Files.createTempDirectory("cafeflow-http-qr-");
+        CafeStore store = new CafeStore(new PersistenceManager(tempDir));
+        TcpServerEngine tcpServer = new TcpServerEngine(store, 0, null);
+        tcpServer.start();
+        HttpSocketServer httpServer = new HttpSocketServer(store, tcpServer, 0, "127.0.0.1", null);
+        httpServer.start();
+        int httpPort = httpServer.getListeningPort();
+
+        CafeNetworkClient tcpBarista = new CafeNetworkClient();
+        try {
+            // Custom domain configuration updates QR URL format cleanly
+            httpServer.setPublicBaseUrl("https://cafe.demo.vn/");
+            TestAssert.assertEquals("https://cafe.demo.vn/q/B06?k=tok123",
+                    httpServer.buildTableQrUrl("B06", "tok123"),
+                    "Custom domain QR URL formatted accurately");
+            httpServer.setPublicBaseUrl("http://127.0.0.1:" + httpPort);
+
+            CountDownLatch baristaReceivedWebQrOrder = new CountDownLatch(1);
+            tcpBarista.setListener(new ClientEventListener() {
+                @Override
+                public void onPushEvent(PushEventPacket event) {
+                    if (event.getSnapshot() != null && event.getSnapshot().getOrders().stream()
+                            .anyMatch(o -> "T06".equals(o.getTableId()))) {
+                        baristaReceivedWebQrOrder.countDown();
+                    }
+                }
+            });
+            var baristaLogin = tcpBarista.connectAndLogin("127.0.0.1", tcpServer.getListeningPort(), "phache", "123456");
+            var b06 = baristaLogin.snapshot.getTables().stream()
+                    .filter(t -> "B06".equals(t.getCode())).findFirst().orElseThrow();
+            String menuId = baristaLogin.snapshot.getMenuItems().get(0).getId();
+
+            // 1. Fetch QR page HTML & SVG QR endpoint via URLConnection (Bài 4)
+            String qrHtml = httpRequest("GET", "http://127.0.0.1:" + httpPort + "/q/B06?k=" + b06.getQrToken(), null, Map.of());
+            TestAssert.assertTrue(qrHtml.contains("CaféFlow") && qrHtml.contains("B06"), "Customer QR Web HTML loads");
+            String svg = httpRequest("GET", "http://127.0.0.1:" + httpPort + "/api/qr.svg?text=B06", null, Map.of());
+            TestAssert.assertTrue(svg.startsWith("<svg"), "SVG QR endpoint renders valid SVG");
+
+            // 2. Device 1 scans B06 QR -> acquires exclusive lock
+            Map<String, Object> join1 = SimpleJson.parseObject(httpRequest(
+                    "POST",
+                    "http://127.0.0.1:" + httpPort + "/api/customer/join",
+                    SimpleJson.stringify(Map.of(
+                            "tableCode", "B06",
+                            "qrToken", b06.getQrToken(),
+                            "deviceId", "IPHONE-DEV-001",
+                            "deviceHint", "iPhone Safari")),
+                    Map.of()));
+            TestAssert.assertEquals(Boolean.TRUE, join1.get("ok"), "Device 1 joins B06 QR successfully");
+            String guestToken = String.valueOf(join1.get("guestToken"));
+
+            // 3. Device 2 scans the SAME B06 QR while Device 1 is ordering -> BLOCKED
+            Map<String, Object> join2 = SimpleJson.parseObject(httpRequest(
+                    "POST",
+                    "http://127.0.0.1:" + httpPort + "/api/customer/join",
+                    SimpleJson.stringify(Map.of(
+                            "tableCode", "B06",
+                            "qrToken", b06.getQrToken(),
+                            "deviceId", "ANDROID-DEV-999",
+                            "deviceHint", "Android Chrome")),
+                    Map.of()));
+            TestAssert.assertEquals(Boolean.FALSE, join2.get("ok"), "Device 2 blocked from active QR");
+            TestAssert.assertEquals("TABLE_QR_LOCKED", join2.get("errorCode"), "Error code is TABLE_QR_LOCKED");
+
+            // 4. Device 1 places order over HTTP -> Desktop TCP Barista receives live push!
+            Map<String, Object> ordRes = SimpleJson.parseObject(httpRequest(
+                    "POST",
+                    "http://127.0.0.1:" + httpPort + "/api/customer/order",
+                    SimpleJson.stringify(Map.of(
+                            "requestId", "WEB-QR-ORD-1",
+                            "tableId", "T06",
+                            "items", List.of(Map.of(
+                                    "menuItemId", menuId,
+                                    "quantity", 2,
+                                    "note", "Ít đá",
+                                    "selectedOptions", List.of())))),
+                    Map.of("X-Guest-Token", guestToken)));
+            TestAssert.assertEquals(Boolean.TRUE, ordRes.get("ok"), "Customer places order over HTTP QR");
+            TestAssert.assertTrue(baristaReceivedWebQrOrder.await(3, TimeUnit.SECONDS),
+                    "Desktop TCP Barista immediately receives push from Web QR order");
+
+            // 5. Device 1 calls staff over HTTP
+            Map<String, Object> callRes = SimpleJson.parseObject(httpRequest(
+                    "POST",
+                    "http://127.0.0.1:" + httpPort + "/api/customer/call-staff",
+                    SimpleJson.stringify(Map.of("requestId", "WEB-CALL-1", "reason", "Xin thêm giấy ăn")),
+                    Map.of("X-Guest-Token", guestToken)));
+            TestAssert.assertEquals(Boolean.TRUE, callRes.get("ok"), "Customer calls staff over HTTP");
+
+            // 6. Staff logs in via Web POS from another device (thungan2) & processes payment -> unlocks QR
+            Map<String, Object> staffLogin = SimpleJson.parseObject(httpRequest(
+                    "POST",
+                    "http://127.0.0.1:" + httpPort + "/api/staff/login",
+                    SimpleJson.stringify(Map.of("username", "thungan2", "password", "123456")),
+                    Map.of()));
+            TestAssert.assertEquals(Boolean.TRUE, staffLogin.get("ok"), "Cashier 2 logs in via Web POS");
+            String staffToken = String.valueOf(staffLogin.get("authToken"));
+
+            Map<String, Object> custState = SimpleJson.parseObject(httpRequest(
+                    "GET",
+                    "http://127.0.0.1:" + httpPort + "/api/customer/state",
+                    null,
+                    Map.of("X-Guest-Token", guestToken)));
+            Map<String, Object> snapMap = (Map<String, Object>) custState.get("snapshot");
+            Map<String, Object> activeSession = (Map<String, Object>) snapMap.get("activeSession");
+            String sessionId = String.valueOf(activeSession.get("id"));
+            long totalDue = ((Number) snapMap.get("totalDue")).longValue();
+
+            Map<String, Object> payRes = SimpleJson.parseObject(httpRequest(
+                    "POST",
+                    "http://127.0.0.1:" + httpPort + "/api/staff/process-payment",
+                    SimpleJson.stringify(Map.of(
+                            "requestId", "WEB-PAY-1",
+                            "sessionId", sessionId,
+                            "method", "BANK_TRANSFER",
+                            "amountTendered", totalDue,
+                            "closeTableImmediately", true,
+                            "note", "VietQR")),
+                    Map.of("X-Auth-Token", staffToken)));
+            TestAssert.assertEquals(Boolean.TRUE, payRes.get("ok"), "Web POS cashier completes payment");
+
+            // 7. After payment & close, Device 2 can now scan B06 QR for a brand-new customer!
+            Map<String, Object> join2AfterPay = SimpleJson.parseObject(httpRequest(
+                    "POST",
+                    "http://127.0.0.1:" + httpPort + "/api/customer/join",
+                    SimpleJson.stringify(Map.of(
+                            "tableCode", "B06",
+                            "qrToken", b06.getQrToken(),
+                            "deviceId", "ANDROID-DEV-999",
+                            "deviceHint", "Android Chrome")),
+                    Map.of()));
+            TestAssert.assertEquals(Boolean.TRUE, join2AfterPay.get("ok"),
+                    "Next customer device can scan B06 QR once previous session is paid & closed");
+        } finally {
+            tcpBarista.disconnect();
+            httpServer.stop();
+            tcpServer.stop();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String httpRequest(String method, String urlStr, String jsonBody, Map<String, String> headers)
+            throws Exception {
+        URL url = new URL(urlStr);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(3000);
+        conn.setReadTimeout(3000);
+        for (Map.Entry<String, String> h : headers.entrySet()) {
+            conn.setRequestProperty(h.getKey(), h.getValue());
+        }
+        if (jsonBody != null) {
+            byte[] bodyBytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("Content-Length", String.valueOf(bodyBytes.length));
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bodyBytes);
+                os.flush();
+            }
+        }
+        int status = conn.getResponseCode();
+        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        if (is == null) {
+            return "";
+        }
+        try (is) {
+            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 }

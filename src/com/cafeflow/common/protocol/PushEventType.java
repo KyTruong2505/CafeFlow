@@ -7,5 +7,6 @@ public enum PushEventType {
     PAYMENT_RECORDED,
     MENU_UPDATED,
     USER_UPDATED,
+    SERVICE_CALL_UPDATED,
     FULL_SYNC
 }

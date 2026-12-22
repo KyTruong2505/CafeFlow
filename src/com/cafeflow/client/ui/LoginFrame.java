@@ -59,44 +59,44 @@ public class LoginFrame extends JFrame {
         heroBody.setLayout(new BoxLayout(heroBody, BoxLayout.Y_AXIS));
         heroBody.setOpaque(false);
 
-        JLabel brand = new JLabel("CAFÉFLOW POS");
+        JLabel brand = new JLabel("CaféFlow");
         brand.setFont(CafeTheme.FONT_HERO);
-        brand.setForeground(new Color(246, 211, 171));
-        JLabel sub = new JLabel("Hệ thống vận hành quán cà phê dành cho nhân viên");
+        brand.setForeground(Color.WHITE);
+        JLabel sub = new JLabel("Không gian vận hành quán cà phê tinh gọn & đồng bộ");
         sub.setFont(CafeTheme.FONT_SECTION);
-        sub.setForeground(new Color(235, 224, 212));
+        sub.setForeground(new Color(202, 195, 187));
 
         heroBody.add(brand);
-        heroBody.add(Box.createVerticalStrut(8));
+        heroBody.add(Box.createVerticalStrut(6));
         heroBody.add(sub);
-        heroBody.add(Box.createVerticalStrut(24));
+        heroBody.add(Box.createVerticalStrut(26));
 
         String[][] highlights = {
-                {"Phục vụ:", "Sơ đồ bàn, mở bàn, nhận đơn và giao món"},
-                {"Pha chế:", "Hàng chờ pha chế FIFO cập nhật theo thời gian thực"},
-                {"Thu ngân:", "Tách/gộp lượt gọi bàn, thu tiền mặt & CK, in hóa đơn"},
-                {"Quản lý:", "Báo cáo doanh thu, thực đơn & nhân viên qua Java RMI"}
+                {"Phục vụ", "Quản lý bàn, khóa/mở mã QR và hỗ trợ khách tại bàn"},
+                {"Pha chế", "Nhận đơn từ QR điện thoại & quầy theo thứ tự thời gian"},
+                {"Thu ngân", "Tổng hợp lượt gọi món, thu tiền mặt/CK và đóng bàn"},
+                {"Đa thiết bị", "Hỗ trợ cả App máy tính và trình duyệt Web (/staff)"}
         };
         for (String[] item : highlights) {
-            JPanel line = new JPanel(new BorderLayout(8, 2));
+            JPanel line = new JPanel(new BorderLayout(10, 2));
             line.setOpaque(false);
-            line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+            line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
             JLabel k = new JLabel(item[0]);
             k.setFont(CafeTheme.FONT_BODY_BOLD);
-            k.setForeground(new Color(246, 211, 171));
-            k.setPreferredSize(new Dimension(82, 22));
+            k.setForeground(new Color(235, 212, 195));
+            k.setPreferredSize(new Dimension(88, 22));
             JLabel v = new JLabel(item[1]);
             v.setFont(CafeTheme.FONT_BODY);
-            v.setForeground(new Color(224, 212, 200));
+            v.setForeground(new Color(196, 189, 182));
             line.add(k, BorderLayout.WEST);
             line.add(v, BorderLayout.CENTER);
             heroBody.add(line);
             heroBody.add(Box.createVerticalStrut(8));
         }
 
-        JLabel demoHint = new JLabel("Mật khẩu mặc định các tài khoản demo: 123456");
-        demoHint.setFont(CafeTheme.FONT_SMALL_BOLD);
-        demoHint.setForeground(new Color(246, 211, 171));
+        JLabel demoHint = new JLabel("Mật khẩu mặc định tài khoản mẫu: 123456");
+        demoHint.setFont(CafeTheme.FONT_SMALL);
+        demoHint.setForeground(new Color(168, 162, 158));
 
         hero.add(heroBody, BorderLayout.CENTER);
         hero.add(demoHint, BorderLayout.SOUTH);

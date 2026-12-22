@@ -18,6 +18,7 @@ public class CafeDatabaseSnapshot implements Serializable {
     private final List<Payment> payments;
     private final Map<String, RequestRecord> requestRecords;
     private final List<AuditLogEntry> auditLogs;
+    private final List<ServiceCall> serviceCalls;
 
     public CafeDatabaseSnapshot(
             long stateVersion,
@@ -31,6 +32,23 @@ public class CafeDatabaseSnapshot implements Serializable {
             List<Payment> payments,
             Map<String, RequestRecord> requestRecords,
             List<AuditLogEntry> auditLogs) {
+        this(stateVersion, idSequence, users, tables, sessions, categories, menuItems,
+                orders, payments, requestRecords, auditLogs, List.of());
+    }
+
+    public CafeDatabaseSnapshot(
+            long stateVersion,
+            long idSequence,
+            List<UserAccount> users,
+            List<CafeTable> tables,
+            List<TableSession> sessions,
+            List<MenuCategory> categories,
+            List<MenuItem> menuItems,
+            List<Order> orders,
+            List<Payment> payments,
+            Map<String, RequestRecord> requestRecords,
+            List<AuditLogEntry> auditLogs,
+            List<ServiceCall> serviceCalls) {
         this.stateVersion = stateVersion;
         this.idSequence = idSequence;
         this.users = users;
@@ -42,6 +60,7 @@ public class CafeDatabaseSnapshot implements Serializable {
         this.payments = payments;
         this.requestRecords = requestRecords;
         this.auditLogs = auditLogs;
+        this.serviceCalls = serviceCalls;
     }
 
     public long getStateVersion() {
@@ -86,5 +105,9 @@ public class CafeDatabaseSnapshot implements Serializable {
 
     public List<AuditLogEntry> getAuditLogs() {
         return auditLogs;
+    }
+
+    public List<ServiceCall> getServiceCalls() {
+        return serviceCalls == null ? List.of() : serviceCalls;
     }
 }

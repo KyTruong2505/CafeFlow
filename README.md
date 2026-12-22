@@ -18,20 +18,25 @@ Yêu cầu: **JDK 17 / JDK 21** (`java` và `javac` có sẵn trên `PATH`).
 *(hoặc bằng PowerShell: `.\scripts\run-tests.ps1`)*
 
 ### Chạy ứng dụng để demo / bảo vệ
-1. **Khởi động Server** (mở giao diện Giám sát Mạng của Server):
+1. **Khởi động Server trên Laptop** (mở trung tâm quản lý Mã QR 12 bàn, cổng Web HTTP `8080`, TCP `8888`, Multicast `9876`, RMI `1099`):
    ```powershell
    .\scripts\run-server.bat
    ```
-   *(Có thể chạy chế độ terminal không GUI: `.\scripts\run-server.ps1 --nogui`)*
-2. **Mở App Nhân viên / Quản lý (`CafeClientApp`)** (bấm `+ Mở App Nhân viên` trên cửa sổ Server, hoặc chạy):
-   ```powershell
-   .\scripts\run-client.bat
-   ```
-3. **Mở App Khách hàng tự đặt món (`CafeCustomerApp`)** — giao diện riêng cho khách, không có màn hình đăng nhập hay nghiệp vụ nhân viên/admin (bấm `+ Mở App Khách đặt món` trên Server, hoặc chạy):
+   *(Tùy chọn dòng lệnh: `.\scripts\run-server.ps1 --http-port=8080 --domain=https://order.tenquan.vn` hoặc `--nogui`)*
+2. **Khách hàng quét mã QR riêng của từng bàn trên điện thoại**:
+   - Ngay trên cửa sổ **CaféFlow Server** (tab **Mã QR 12 Bàn & Tên miền**), mỗi bàn `B01`..`B12` có một mã QR độc lập gắn khóa riêng (`/q/B01?k=<qrToken>`).
+   - Có thể quét trực tiếp từ màn hình laptop bằng điện thoại cùng Wi-Fi, bấm **Trang In 12 Mã QR** (`/qr-sheet`) để in thẻ để bàn A4, hoặc nhập **tên miền riêng** rồi bấm **Áp dụng cho 12 QR**.
+   - **Khóa độc quyền thiết bị:** Bàn nào đang có khách quét gọi món sẽ tự khóa cho đúng thiết bị đó, chặn điện thoại khác quét trùng. Nếu chưa gọi món và không tương tác sau 5 phút sẽ tự nhả khóa; khi đã gọi món sẽ giữ khóa đến lúc thanh toán/đóng bàn (nhân viên có nút **Mở khóa QR / Đổi mã QR** nếu khách cần đổi máy).
+3. **Nhân viên & Quản lý đăng nhập trên Laptop hoặc Thiết bị khác**:
+   - **Từ điện thoại / iPad / máy tính khác trên trình duyệt Web:** mở `http://<IP-LAN-hoặc-tên-miền>:8080/staff` để dùng Web POS đa thiết bị.
+   - **Từ App Desktop trên laptop (hoặc máy tính khác có JDK):** bấm `App Nhân viên` trên Server hoặc chạy:
+     ```powershell
+     .\scripts\run-client.bat
+     ```
+4. **App Khách tự đặt món dạng Kiosk Desktop (`CafeCustomerApp`)** (tùy chọn khi dùng màn hình đặt tại bàn):
    ```powershell
    .\scripts\run-customer.bat
    ```
-   *(Hoặc truyền thẳng mã bàn: `.\scripts\run-customer.bat B01`)*
 
 ---
 
@@ -57,8 +62,8 @@ Mật khẩu mặc định cho tất cả tài khoản demo là **`123456`** (đ
 | **Bài 1. Tổng quan Lập trình Mạng** | Mô hình Client–Server; phân biệt TCP (tin cậy cho đơn hàng/thanh toán) vs. UDP (nhanh, 1-nhiều cho discovery/thông báo); địa chỉ IP nội bộ & cổng người dùng (`8888` TCP, `9876` Multicast, `1099` RMI). | [NetworkConstants.java](src/com/cafeflow/common/protocol/NetworkConstants.java) |
 | **Bài 2. Quản lý luồng nhập xuất (`java.io`)** | `BufferedInputStream`/`BufferedOutputStream`, `FileInputStream`/`FileOutputStream` lưu dữ liệu bền vững; `PrintWriter` + `OutputStreamWriter` (UTF-8) xuất hóa đơn ra `data/receipts/*.txt` và ghi log `data/server-audit.log`. | [PersistenceManager.java](src/com/cafeflow/server/PersistenceManager.java) |
 | **Bài 3. Lập trình đa tuyến** | `Thread` riêng cho từng client; từ khóa `synchronized` trên `CafeStore` và luồng ghi socket để tránh ghi đè đồng thời; `wait()` / `notifyAll()` khớp phản hồi theo `correlationId`; `sleep()` / `interrupt()` cho vòng lặp kết nối lại & beacon. | [CafeStore.java](src/com/cafeflow/server/CafeStore.java), [CafeNetworkClient.java](src/com/cafeflow/client/net/CafeNetworkClient.java) |
-| **Bài 4. Quản lý địa chỉ kết nối mạng** | `InetAddress.getLocalHost()`, `InetAddress.getByName(host)`, `getHostAddress()`, `getHostName()`, `isReachable(timeout)` để kiểm tra host trước khi kết nối. | [CafeServerApp.java](src/com/cafeflow/server/CafeServerApp.java), [CafeNetworkClient.java](src/com/cafeflow/client/net/CafeNetworkClient.java) |
-| **Bài 5. Socket cho giao thức TCP** | `ServerSocket.accept()` lắng nghe kết nối đến; `Socket`, `setTcpNoDelay(true)`, `getInputStream()`, `getOutputStream()`, `close()`. | [TcpServerEngine.java](src/com/cafeflow/server/TcpServerEngine.java), [ClientHandlerThread.java](src/com/cafeflow/server/ClientHandlerThread.java) |
+| **Bài 4. Quản lý địa chỉ kết nối mạng** | `InetAddress`, `NetworkInterface` tự nhận diện đúng IPv4 Wi-Fi LAN của laptop; `URL` và `URLConnection` định vị tài nguyên và kiểm thử giao tiếp HTTP. | [LanAddressUtil.java](src/com/cafeflow/common/util/LanAddressUtil.java), [CafeServerApp.java](src/com/cafeflow/server/CafeServerApp.java) |
+| **Bài 5. Socket cho giao thức TCP** | Hai `ServerSocket` đa tuyến chạy song song: `TcpServerEngine` (kết nối song công liên tục cho Desktop) và `HttpSocketServer` (giao thức HTTP đóng kết nối sau mỗi yêu cầu phục vụ điện thoại quét QR & Web POS, đúng mô tả mục 5.3 trang 53 giáo trình). | [TcpServerEngine.java](src/com/cafeflow/server/TcpServerEngine.java), [HttpSocketServer.java](src/com/cafeflow/server/HttpSocketServer.java) |
 | **Bài 6. Đa tiến trình & Tuần tự hóa đối tượng** | Concurrent Server tạo `ClientHandlerThread` cho mỗi kết nối; truyền gói `RequestPacket`/`ResponsePacket`/`PushEventPacket` qua `ObjectOutputStream`/`ObjectInputStream`; dùng `transient` và `oos.reset()` để cập nhật trạng thái mới nhất; lưu đối tượng xuống đĩa (persistence). | [ClientHandlerThread.java](src/com/cafeflow/server/ClientHandlerThread.java), [RequestPacket.java](src/com/cafeflow/common/protocol/RequestPacket.java) |
 | **Bài 7 & 8. UDP & Lập trình Multicast** | `DatagramPacket`, `MulticastSocket`, `joinGroup()`, `leaveGroup()`, `setTimeToLive(1)` trên dải địa chỉ quản trị `239.255.10.10:9876` để tự tìm Server trong LAN và phát xung thông báo 1-nhiều. | [MulticastBroadcaster.java](src/com/cafeflow/server/MulticastBroadcaster.java), [MulticastDiscoveryClient.java](src/com/cafeflow/client/net/MulticastDiscoveryClient.java) |
 | **Bài 9. Phân tán đối tượng bằng Java RMI** | Giao diện `CafeAdminRemote extends Remote`, lớp cài đặt `CafeAdminRemoteImpl extends UnicastRemoteObject`, nhúng `LocateRegistry.createRegistry(1099)` + `Naming.rebind(...)` và `Naming.lookup(...)` cho phân hệ Quản lý & Báo cáo từ xa. | [CafeAdminRemote.java](src/com/cafeflow/common/rmi/CafeAdminRemote.java), [CafeAdminRemoteImpl.java](src/com/cafeflow/server/CafeAdminRemoteImpl.java), [CafeRmiClient.java](src/com/cafeflow/client/net/CafeRmiClient.java) |

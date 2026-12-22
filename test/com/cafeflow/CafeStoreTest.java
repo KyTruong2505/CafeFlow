@@ -11,6 +11,7 @@ import com.cafeflow.common.model.PaymentMethod;
 import com.cafeflow.common.model.PaymentStatus;
 import com.cafeflow.common.model.Role;
 import com.cafeflow.common.model.SelectedOption;
+import com.cafeflow.common.model.ServiceCall;
 import com.cafeflow.common.model.TableSession;
 import com.cafeflow.common.model.TableStatus;
 import com.cafeflow.common.protocol.ProtocolPayloads.CancelItemRequest;
@@ -42,6 +43,9 @@ public final class CafeStoreTest {
         runner.run("CafeStore processes cash/transfer payments, refund, and excludes unpaid/refunded from report", CafeStoreTest::testPaymentRefundAndReports);
         runner.run("CafeStore supports customer self-order with idempotency and table isolation", CafeStoreTest::testCustomerSelfOrder);
         runner.run("CafeStore seeds second cashier thungan2 and lists sanitized tables for customer app", CafeStoreTest::testSecondCashierAndPublicTableList);
+        runner.run("CafeStore assigns unique table QR tokens and locks active QR to a single device", CafeStoreTest::testUniqueTableQrTokensAndExclusiveDeviceLock);
+        runner.run("CafeStore expires idle QR lock without orders, retains lock after ordering, and releases on payment/unlock", CafeStoreTest::testQrLockLifecycleAndUnlock);
+        runner.run("CafeStore handles customer call-staff requests with idempotency and staff resolution", CafeStoreTest::testCustomerServiceCallAndResolution);
     }
 
     private static CafeStore newTempStore() throws Exception {
@@ -340,5 +344,120 @@ public final class CafeStoreTest {
         Payment pay = store.processPayment(cashier2.authToken, "C2-PAY-1",
                 new ProcessPaymentRequest(ord.getSessionId(), PaymentMethod.CASH, ord.computeActiveTotal(), true, "")).data;
         TestAssert.assertEquals(cashier2.user.getFullName(), pay.getCashierName(), "Payment records thungan2 cashier name");
+    }
+
+    private static void testUniqueTableQrTokensAndExclusiveDeviceLock() throws Exception {
+        CafeStore store = newTempStore();
+        String managerToken = store.login("quanly", "123456").authToken;
+        List<CafeTable> staffTables = store.getSnapshot(managerToken).getTables();
+
+        java.util.Set<String> tokens = new java.util.HashSet<>();
+        for (CafeTable t : staffTables) {
+            TestAssert.assertNotNull(t.getQrToken(), "Each table must have a QR token");
+            TestAssert.assertTrue(!t.getQrToken().isBlank(), "QR token must be non-blank");
+            tokens.add(t.getQrToken());
+        }
+        TestAssert.assertEquals(staffTables.size(), tokens.size(), "Every table must have a distinct QR token");
+
+        // Public table list must NOT leak secret qrToken
+        for (CafeTable pub : store.listTablesForCustomer()) {
+            TestAssert.assertEquals(null, pub.getQrToken(), "Public table list hides secret qrToken");
+        }
+
+        CafeTable b01 = staffTables.stream().filter(t -> t.getCode().equals("B01")).findFirst().orElseThrow();
+
+        // Wrong QR token rejected
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.joinTableViaQr("B01", "wrong-secret", "DEV-IPHONE-1", "iPhone Safari"),
+                "Spoofed QR token must be rejected");
+
+        // First device scans valid QR -> locks B01
+        var joinA1 = store.joinTableViaQr("B01", b01.getQrToken(), "DEV-IPHONE-1", "iPhone Safari");
+        TestAssert.assertTrue(joinA1.table.isQrLocked(), "Table B01 marked QR-locked");
+
+        // Same device reloads / re-scans -> allowed seamlessly
+        var joinA2 = store.joinTableViaQr("B01", b01.getQrToken(), "DEV-IPHONE-1", "iPhone Safari");
+        TestAssert.assertEquals(joinA1.guestToken, joinA2.guestToken, "Same device keeps active guest session");
+
+        // Second device scans B01 while Device 1 holds lock -> BLOCKED
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.joinTableViaQr("B01", b01.getQrToken(), "DEV-ANDROID-2", "Samsung Chrome"),
+                "Second device must be blocked from scanning active QR");
+    }
+
+    private static void testQrLockLifecycleAndUnlock() throws Exception {
+        CafeStore store = newTempStore();
+        store.setQrIdleTimeoutMs(50L);
+        String waiterToken = store.login("phucvu", "123456").authToken;
+        String cashierToken = store.login("thungan", "123456").authToken;
+
+        List<CafeTable> tables = store.getSnapshot(waiterToken).getTables();
+        CafeTable b02 = tables.stream().filter(t -> t.getCode().equals("B02")).findFirst().orElseThrow();
+        CafeTable b03 = tables.stream().filter(t -> t.getCode().equals("B03")).findFirst().orElseThrow();
+        MenuItem drink = store.getSnapshot(waiterToken).getMenuItems().get(0);
+
+        // 1. Device A scans B02 without ordering, then goes idle -> lock expires so Device B can scan
+        store.joinTableViaQr("B02", b02.getQrToken(), "DEV-IDLE-A", "Phone A");
+        Thread.sleep(80L);
+        var joinB = store.joinTableViaQr("B02", b02.getQrToken(), "DEV-ACTIVE-B", "Phone B");
+        TestAssert.assertNotNull(joinB.guestToken, "Device B acquires B02 after Device A idle timeout with 0 orders");
+
+        // 2. Device B places an order -> lock must NOT expire even after idle timeout
+        Order ord = store.customerCreateOrder(joinB.guestToken, "QR-ORD-1",
+                new CreateOrderRequest("T02", List.of(new OrderItemDraft(drink.getId(), 1, List.of(), "")))).data;
+        Thread.sleep(80L);
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.joinTableViaQr("B02", b02.getQrToken(), "DEV-INTRUDER-C", "Phone C"),
+                "Ordered table QR stays locked across idle periods");
+
+        // 3. Staff unlocks B02 (e.g. customer's phone died) -> Device C can take over, Device B's old token dies
+        store.unlockTableQr(waiterToken, "REQ-UNLK-2", "T02", false);
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.customerCreateOrder(joinB.guestToken, "QR-ORD-OLD",
+                        new CreateOrderRequest("T02", List.of(new OrderItemDraft(drink.getId(), 1, List.of(), "")))),
+                "Old device guestToken invalidated after staff unlock");
+        var joinC = store.joinTableViaQr("B02", b02.getQrToken(), "DEV-NEW-C", "Phone C");
+        TestAssert.assertEquals(1, joinC.customerSnapshot.getTableOrders().size(),
+                "Replacement device sees existing table order after staff unlock");
+
+        // 4. Cashier completes payment and closes table -> QR lock automatically released
+        store.processPayment(cashierToken, "REQ-PAY-QR2",
+                new ProcessPaymentRequest(ord.getSessionId(), PaymentMethod.CASH, ord.computeActiveTotal(), true, ""));
+        CafeTable afterPay = store.getSnapshot(waiterToken).getTables().stream()
+                .filter(t -> t.getId().equals("T02")).findFirst().orElseThrow();
+        TestAssert.assertFalse(afterPay.isQrLocked(), "Payment + table close releases QR lock automatically");
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.customerCreateOrder(joinC.guestToken, "QR-AFTER-PAY",
+                        new CreateOrderRequest("T02", List.of(new OrderItemDraft(drink.getId(), 1, List.of(), "")))),
+                "Guest token invalidated once bill is paid and closed");
+
+        // 5. Staff rotates QR token on B03 -> old printed/stolen QR token rejected
+        String oldToken = b03.getQrToken();
+        CafeTable rotated = store.unlockTableQr(waiterToken, "REQ-ROT-3", "T03", true).data;
+        TestAssert.assertTrue(!oldToken.equals(rotated.getQrToken()), "Rotated QR token must differ from previous");
+        TestAssert.assertThrows(StoreException.class,
+                () -> store.joinTableViaQr("B03", oldToken, "DEV-X", "Phone X"),
+                "Old rotated QR token rejected");
+    }
+
+    private static void testCustomerServiceCallAndResolution() throws Exception {
+        CafeStore store = newTempStore();
+        String waiterToken = store.login("phucvu", "123456").authToken;
+        CafeTable b04 = store.getSnapshot(waiterToken).getTables().stream()
+                .filter(t -> t.getCode().equals("B04")).findFirst().orElseThrow();
+
+        var join = store.joinTableViaQr("B04", b04.getQrToken(), "DEV-CALL-1", "iPhone");
+        var c1 = store.customerCallStaff(join.guestToken, "CALL-IDEM-1", "Xin thêm đá");
+        var c2 = store.customerCallStaff(join.guestToken, "CALL-IDEM-1", "Xin thêm đá");
+        TestAssert.assertFalse(c1.duplicate, "First service call is new");
+        TestAssert.assertTrue(c2.duplicate, "Duplicate service call prevented");
+
+        List<ServiceCall> active = store.getSnapshot(waiterToken).getActiveServiceCalls();
+        TestAssert.assertEquals(1, active.size(), "Staff sees 1 active service call");
+        TestAssert.assertEquals("Xin thêm đá", active.get(0).getReason(), "Reason matches");
+
+        store.resolveServiceCall(waiterToken, "RESOLVE-1", c1.data.getId());
+        TestAssert.assertEquals(0, store.getSnapshot(waiterToken).getActiveServiceCalls().size(),
+                "Resolved service call removed from active list");
     }
 }

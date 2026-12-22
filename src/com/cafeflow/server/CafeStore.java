@@ -21,6 +21,7 @@ import com.cafeflow.common.model.PaymentStatus;
 import com.cafeflow.common.model.RequestRecord;
 import com.cafeflow.common.model.Role;
 import com.cafeflow.common.model.SelectedOption;
+import com.cafeflow.common.model.ServiceCall;
 import com.cafeflow.common.model.SessionStatus;
 import com.cafeflow.common.model.TableSession;
 import com.cafeflow.common.model.TableStatus;
@@ -77,9 +78,38 @@ public class CafeStore {
         }
     }
 
+    private static class TableQrLock {
+        final String tableId;
+        final String deviceId;
+        final String guestToken;
+        final String deviceHint;
+        final long lockedAt;
+        long lastActiveAt;
+        boolean hasPlacedOrder;
+
+        TableQrLock(
+                String tableId,
+                String deviceId,
+                String guestToken,
+                String deviceHint,
+                long lockedAt,
+                long lastActiveAt,
+                boolean hasPlacedOrder) {
+            this.tableId = tableId;
+            this.deviceId = deviceId;
+            this.guestToken = guestToken;
+            this.deviceHint = deviceHint;
+            this.lockedAt = lockedAt;
+            this.lastActiveAt = lastActiveAt;
+            this.hasPlacedOrder = hasPlacedOrder;
+        }
+    }
+
     private final PersistenceManager persistenceManager;
     private final Map<String, String> activeAuthTokens = new HashMap<>();
     private final Map<String, String> guestTokens = new HashMap<>();
+    private final Map<String, TableQrLock> tableQrLocks = new HashMap<>();
+    private long qrIdleTimeoutMs = 5 * 60 * 1000L;
 
     private long stateVersion;
     private long idSequence;
@@ -94,6 +124,7 @@ public class CafeStore {
     private final List<Payment> payments = new ArrayList<>();
     private final Map<String, RequestRecord> requestRecords = new LinkedHashMap<>();
     private final List<AuditLogEntry> auditLogs = new ArrayList<>();
+    private final List<ServiceCall> serviceCalls = new ArrayList<>();
 
     public CafeStore(PersistenceManager persistenceManager) {
         this.persistenceManager = persistenceManager;
@@ -130,6 +161,18 @@ public class CafeStore {
                     true));
             changed = true;
         }
+        for (CafeTable t : tables) {
+            if (t.getQrToken() == null || t.getQrToken().isBlank()) {
+                t.setQrToken(SeedData.newQrToken());
+                changed = true;
+            }
+            if (t.isQrLocked()) {
+                t.setQrLocked(false);
+                t.setQrLockedDeviceHint(null);
+                t.setQrLockedAt(0L);
+                changed = true;
+            }
+        }
         return changed;
     }
 
@@ -154,6 +197,10 @@ public class CafeStore {
         this.requestRecords.putAll(db.getRequestRecords());
         this.auditLogs.clear();
         this.auditLogs.addAll(db.getAuditLogs());
+        this.serviceCalls.clear();
+        if (db.getServiceCalls() != null) {
+            this.serviceCalls.addAll(db.getServiceCalls());
+        }
     }
 
     private void persist() {
@@ -169,7 +216,8 @@ public class CafeStore {
                     copyOrders(),
                     copyPayments(),
                     new LinkedHashMap<>(requestRecords),
-                    copyAuditLogs());
+                    copyAuditLogs(),
+                    copyServiceCalls(false));
             persistenceManager.save(snapshot);
         } catch (IOException e) {
             throw new StoreException("PERSIST_SAVE_ERROR", "Lỗi lưu dữ liệu: " + e.getMessage());
@@ -410,30 +458,157 @@ public class CafeStore {
         return createOrderInternal(actor.getId(), actor.getFullName(), actor, requestId, req);
     }
 
+    private void cleanupExpiredQrLocks() {
+        long now = System.currentTimeMillis();
+        var it = tableQrLocks.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            TableQrLock lock = entry.getValue();
+            CafeTable table = tables.stream().filter(t -> t.getId().equals(lock.tableId)).findFirst().orElse(null);
+            boolean hasActiveSessionOrders = table != null
+                    && table.getCurrentSessionId() != null
+                    && table.getStatus() != TableStatus.AVAILABLE;
+            if (!lock.hasPlacedOrder && !hasActiveSessionOrders && (now - lock.lastActiveAt > qrIdleTimeoutMs)) {
+                it.remove();
+                guestTokens.remove(lock.guestToken);
+                if (table != null) {
+                    table.setQrLocked(false);
+                    table.setQrLockedDeviceHint(null);
+                    table.setQrLockedAt(0L);
+                }
+            }
+        }
+        for (CafeTable t : tables) {
+            TableQrLock lock = tableQrLocks.get(t.getId());
+            if (lock != null) {
+                t.setQrLocked(true);
+                t.setQrLockedDeviceHint(lock.deviceHint);
+                t.setQrLockedAt(lock.lockedAt);
+            } else {
+                t.setQrLocked(false);
+                t.setQrLockedDeviceHint(null);
+                t.setQrLockedAt(0L);
+            }
+        }
+    }
+
+    private void releaseTableQrLockInternal(CafeTable table) {
+        tableQrLocks.remove(table.getId());
+        guestTokens.entrySet().removeIf(e -> table.getId().equals(e.getValue()));
+        table.setQrLocked(false);
+        table.setQrLockedDeviceHint(null);
+        table.setQrLockedAt(0L);
+        long now = System.currentTimeMillis();
+        for (ServiceCall call : serviceCalls) {
+            if (!call.isResolved() && table.getId().equals(call.getTableId())) {
+                call.setResolved(true);
+                call.setResolvedBy("Hệ thống");
+                call.setResolvedAt(now);
+            }
+        }
+    }
+
     public synchronized ArrayList<CafeTable> listTablesForCustomer() {
+        cleanupExpiredQrLocks();
         ArrayList<CafeTable> list = new ArrayList<>(tables.size());
         for (CafeTable t : tables) {
-            list.add(new CafeTable(t.getId(), t.getCode(), t.getName(), t.getArea(), t.getSeats(), t.getStatus(), null));
+            list.add(new CafeTable(
+                    t.getId(), t.getCode(), t.getName(), t.getArea(), t.getSeats(), t.getStatus(),
+                    null, null, t.isQrLocked(), t.getQrLockedDeviceHint(), t.getQrLockedAt()));
         }
         return list;
     }
 
     public synchronized CustomerJoinResult joinTableAsCustomer(String tableCodeOrId) {
+        return joinTableAsCustomer(tableCodeOrId, null, null);
+    }
+
+    public synchronized CustomerJoinResult joinTableViaQr(
+            String tableCodeOrId,
+            String qrToken,
+            String deviceId,
+            String deviceHint) {
+        CafeTable table = resolveTableByCodeOrId(tableCodeOrId);
+        String cleanQr = requireText(qrToken, "Thiếu khóa xác thực mã QR của bàn");
+        if (table.getQrToken() == null || !table.getQrToken().equalsIgnoreCase(cleanQr)) {
+            throw new StoreException("INVALID_QR",
+                    "Mã QR của " + table.getName() + " không hợp lệ hoặc đã được làm mới. Vui lòng quét lại mã QR tại bàn.");
+        }
+        return joinTableInternal(table, deviceId, deviceHint);
+    }
+
+    public synchronized CustomerJoinResult joinTableAsCustomer(
+            String tableCodeOrId,
+            String deviceId,
+            String deviceHint) {
+        CafeTable table = resolveTableByCodeOrId(tableCodeOrId);
+        return joinTableInternal(table, deviceId, deviceHint);
+    }
+
+    private CafeTable resolveTableByCodeOrId(String tableCodeOrId) {
         String raw = requireText(tableCodeOrId, "Vui lòng nhập hoặc chọn mã bàn (VD: B01)");
         String clean = raw.replace("cafeflow://table/", "").trim();
-        CafeTable table = tables.stream()
-                .filter(t -> t.getId().equalsIgnoreCase(clean)
-                        || t.getCode().equalsIgnoreCase(clean)
-                        || t.getName().equalsIgnoreCase(clean))
+        int qIdx = clean.indexOf('?');
+        if (qIdx >= 0) {
+            clean = clean.substring(0, qIdx).trim();
+        }
+        int slashIdx = clean.lastIndexOf('/');
+        if (slashIdx >= 0 && slashIdx < clean.length() - 1) {
+            clean = clean.substring(slashIdx + 1).trim();
+        }
+        final String lookup = clean;
+        return tables.stream()
+                .filter(t -> t.getId().equalsIgnoreCase(lookup)
+                        || t.getCode().equalsIgnoreCase(lookup)
+                        || t.getName().equalsIgnoreCase(lookup))
                 .findFirst()
-                .orElseThrow(() -> new StoreException("NOT_FOUND", "Không tìm thấy bàn: " + clean));
+                .orElseThrow(() -> new StoreException("NOT_FOUND", "Không tìm thấy bàn: " + lookup));
+    }
 
+    private CustomerJoinResult joinTableInternal(CafeTable table, String deviceId, String deviceHint) {
+        cleanupExpiredQrLocks();
         if (table.getStatus() == TableStatus.CLEANING) {
             throw new StoreException("INVALID_STATE", table.getName() + " đang được dọn, vui lòng đợi nhân viên");
         }
-        String guestToken = "GUEST-" + UUID.randomUUID().toString();
+        String effectiveDeviceId = (deviceId == null || deviceId.isBlank())
+                ? "DEV-" + UUID.randomUUID()
+                : deviceId.trim();
+        String effectiveHint = (deviceHint == null || deviceHint.isBlank())
+                ? "Thiết bị khách"
+                : deviceHint.trim();
+
+        long now = System.currentTimeMillis();
+        TableQrLock existing = tableQrLocks.get(table.getId());
+        if (existing != null) {
+            if (!existing.deviceId.equals(effectiveDeviceId)) {
+                throw new StoreException("TABLE_QR_LOCKED",
+                        table.getName() + " đang có thiết bị khác sử dụng mã QR để gọi món. "
+                                + "Vui lòng liên hệ nhân viên nếu bạn cần mở khóa đổi thiết bị.");
+            }
+            existing.lastActiveAt = now;
+            guestTokens.put(existing.guestToken, table.getId());
+            cleanupExpiredQrLocks();
+            return new CustomerJoinResult(
+                    existing.guestToken,
+                    table.deepCopy(),
+                    copyCategories(),
+                    copyMenuItems(),
+                    buildCustomerSnapshot(table));
+        }
+
+        String guestToken = "GUEST-" + UUID.randomUUID();
+        boolean hasOrdersAlready = table.getCurrentSessionId() != null && table.getStatus() != TableStatus.AVAILABLE;
+        TableQrLock lock = new TableQrLock(
+                table.getId(), effectiveDeviceId, guestToken, effectiveHint, now, now, hasOrdersAlready);
+        tableQrLocks.put(table.getId(), lock);
         guestTokens.put(guestToken, table.getId());
-        recordAudit(null, "CUSTOMER_JOIN_TABLE", table.getName(), "Khách kết nối tự gọi món tại " + table.getName());
+        table.setQrLocked(true);
+        table.setQrLockedDeviceHint(effectiveHint);
+        table.setQrLockedAt(now);
+        stateVersion++;
+
+        recordAudit(null, "CUSTOMER_JOIN_TABLE", table.getName(),
+                "Khách quét QR / kết nối tại " + table.getName() + " (" + effectiveHint + ")");
         return new CustomerJoinResult(
                 guestToken,
                 table.deepCopy(),
@@ -442,11 +617,145 @@ public class CafeStore {
                 buildCustomerSnapshot(table));
     }
 
+    public synchronized void setQrIdleTimeoutMs(long timeoutMs) {
+        if (timeoutMs <= 0) {
+            throw new IllegalArgumentException("timeoutMs must be > 0");
+        }
+        this.qrIdleTimeoutMs = timeoutMs;
+    }
+
+    public synchronized StoreActionResult<CafeTable> unlockTableQr(
+            String authToken,
+            String requestId,
+            String tableId,
+            boolean rotateToken) {
+        UserAccount actor = requireRole(authToken, Role.WAITER, Role.CASHIER, Role.MANAGER);
+        String cleanTableId = requireText(tableId, "Thiếu mã bàn cần mở khóa QR");
+        String payloadHash = FormatUtil.sha256Hex("UNLOCK_QR:" + cleanTableId + ":" + rotateToken);
+
+        StoreActionResult<CafeTable> cached = checkIdempotency(requestId, "UNLOCK_TABLE_QR", payloadHash, CafeTable.class);
+        if (cached != null) {
+            return cached;
+        }
+
+        CafeTable table = findTableOrThrow(cleanTableId);
+        releaseTableQrLockInternal(table);
+        if (rotateToken) {
+            table.setQrToken(SeedData.newQrToken());
+        }
+        stateVersion++;
+
+        String msg = rotateToken
+                ? "Đã mở khóa và cấp mới mã QR cho " + table.getName()
+                : "Đã mở khóa mã QR cho " + table.getName();
+        recordAudit(actor, rotateToken ? "ROTATE_TABLE_QR" : "UNLOCK_TABLE_QR", table.getName(), msg);
+        CafeTable copy = table.deepCopy();
+        storeIdempotency(requestId, "UNLOCK_TABLE_QR", actor.getId(), payloadHash, copy, msg);
+        persist();
+        return new StoreActionResult<>(copy, false, msg, PushEventType.TABLE_UPDATED, stateVersion);
+    }
+
+    public synchronized StoreActionResult<CafeTable> serverUnlockTableQr(String tableId, boolean rotateToken) {
+        CafeTable table = findTableOrThrow(requireText(tableId, "Thiếu mã bàn"));
+        releaseTableQrLockInternal(table);
+        if (rotateToken) {
+            table.setQrToken(SeedData.newQrToken());
+        }
+        stateVersion++;
+        String msg = rotateToken
+                ? "Server đã đổi mã QR mới cho " + table.getName()
+                : "Server đã mở khóa mã QR cho " + table.getName();
+        recordAudit(null, rotateToken ? "SERVER_ROTATE_QR" : "SERVER_UNLOCK_QR", table.getName(), msg);
+        persist();
+        return new StoreActionResult<>(table.deepCopy(), false, msg, PushEventType.TABLE_UPDATED, stateVersion);
+    }
+
+    public synchronized StoreActionResult<ServiceCall> customerCallStaff(
+            String guestToken,
+            String requestId,
+            String reason) {
+        String boundTableId = requireGuestTable(guestToken);
+        String cleanReason = requireText(reason, "Vui lòng chọn nội dung cần hỗ trợ");
+        String payloadHash = FormatUtil.sha256Hex("CALL_STAFF:" + boundTableId + ":" + cleanReason);
+
+        StoreActionResult<ServiceCall> cached = checkIdempotency(
+                requestId, "CUSTOMER_CALL_STAFF", payloadHash, ServiceCall.class);
+        if (cached != null) {
+            return cached;
+        }
+
+        CafeTable table = findTableOrThrow(boundTableId);
+        ServiceCall call = new ServiceCall(
+                nextId("CALL"),
+                table.getId(),
+                table.getCode(),
+                table.getName(),
+                cleanReason,
+                System.currentTimeMillis(),
+                false,
+                null,
+                0L);
+        serviceCalls.add(call);
+        stateVersion++;
+
+        String msg = table.getName() + " gọi nhân viên: " + cleanReason;
+        UserAccount guestActor = new UserAccount(
+                "GUEST-" + table.getId(), "guest", "Khách tại " + table.getName(), "", EnumSet.noneOf(Role.class), true);
+        recordAudit(guestActor, "CUSTOMER_CALL_STAFF", table.getName(), msg);
+        ServiceCall copy = call.deepCopy();
+        storeIdempotency(requestId, "CUSTOMER_CALL_STAFF", guestActor.getId(), payloadHash, copy, msg);
+        persist();
+        return new StoreActionResult<>(copy, false, msg, PushEventType.SERVICE_CALL_UPDATED, stateVersion);
+    }
+
+    public synchronized StoreActionResult<ServiceCall> resolveServiceCall(
+            String authToken,
+            String requestId,
+            String callId) {
+        UserAccount actor = requireRole(authToken, Role.WAITER, Role.CASHIER, Role.MANAGER);
+        String cleanId = requireText(callId, "Thiếu mã yêu cầu hỗ trợ");
+        String payloadHash = FormatUtil.sha256Hex("RESOLVE_CALL:" + cleanId);
+
+        StoreActionResult<ServiceCall> cached = checkIdempotency(
+                requestId, "RESOLVE_SERVICE_CALL", payloadHash, ServiceCall.class);
+        if (cached != null) {
+            return cached;
+        }
+
+        ServiceCall call = serviceCalls.stream()
+                .filter(c -> c.getId().equals(cleanId))
+                .findFirst()
+                .orElseThrow(() -> new StoreException("NOT_FOUND", "Không tìm thấy yêu cầu hỗ trợ " + cleanId));
+        if (!call.isResolved()) {
+            call.setResolved(true);
+            call.setResolvedBy(actor.getFullName());
+            call.setResolvedAt(System.currentTimeMillis());
+            stateVersion++;
+        }
+
+        String msg = "Đã hỗ trợ " + call.getTableName() + " (" + call.getReason() + ")";
+        recordAudit(actor, "RESOLVE_SERVICE_CALL", call.getTableName(), msg);
+        ServiceCall copy = call.deepCopy();
+        storeIdempotency(requestId, "RESOLVE_SERVICE_CALL", actor.getId(), payloadHash, copy, msg);
+        persist();
+        return new StoreActionResult<>(copy, false, msg, PushEventType.SERVICE_CALL_UPDATED, stateVersion);
+    }
+
     public synchronized String findGuestTableId(String guestToken) {
+        cleanupExpiredQrLocks();
         if (guestToken == null || guestToken.isBlank()) {
             return null;
         }
-        return guestTokens.get(guestToken);
+        String tableId = guestTokens.get(guestToken);
+        if (tableId == null) {
+            return null;
+        }
+        TableQrLock lock = tableQrLocks.get(tableId);
+        if (lock == null || !guestToken.equals(lock.guestToken)) {
+            guestTokens.remove(guestToken);
+            return null;
+        }
+        return tableId;
     }
 
     public synchronized CustomerTableSnapshot getCustomerTableSnapshot(String guestToken) {
@@ -467,7 +776,14 @@ public class CafeStore {
             throw new StoreException("FORBIDDEN", "Bạn chỉ có thể đặt món cho đúng bàn đang ngồi (" + boundTableId + ")");
         }
         CafeTable table = findTableOrThrow(boundTableId);
-        return createOrderInternal("GUEST-" + table.getId(), "Khách tại " + table.getName(), null, requestId, req);
+        StoreActionResult<Order> res = createOrderInternal(
+                "GUEST-" + table.getId(), "Khách tại " + table.getName(), null, requestId, req);
+        TableQrLock lock = tableQrLocks.get(boundTableId);
+        if (lock != null) {
+            lock.hasPlacedOrder = true;
+            lock.lastActiveAt = System.currentTimeMillis();
+        }
+        return res;
     }
 
     public synchronized StoreActionResult<CafeTable> customerRequestPayment(
@@ -479,6 +795,7 @@ public class CafeStore {
     }
 
     private String requireGuestTable(String guestToken) {
+        cleanupExpiredQrLocks();
         if (guestToken == null || guestToken.isBlank()) {
             throw new StoreException("UNAUTHORIZED", "Thiếu mã phiên khách tại bàn");
         }
@@ -486,10 +803,17 @@ public class CafeStore {
         if (tableId == null) {
             throw new StoreException("UNAUTHORIZED", "Phiên tự đặt món tại bàn không hợp lệ hoặc đã hết hạn");
         }
+        TableQrLock lock = tableQrLocks.get(tableId);
+        if (lock == null || !guestToken.equals(lock.guestToken)) {
+            guestTokens.remove(guestToken);
+            throw new StoreException("UNAUTHORIZED", "Phiên gọi món tại bàn đã kết thúc hoặc được chuyển sang thiết bị khác");
+        }
+        lock.lastActiveAt = System.currentTimeMillis();
         return tableId;
     }
 
     private CustomerTableSnapshot buildCustomerSnapshot(CafeTable table) {
+        cleanupExpiredQrLocks();
         TableSession activeSession = null;
         List<Order> tableOrders = new ArrayList<>();
         if (table.getCurrentSessionId() != null) {
@@ -505,13 +829,20 @@ public class CafeStore {
                 }
             }
         }
+        List<ServiceCall> tableCalls = new ArrayList<>();
+        for (ServiceCall c : serviceCalls) {
+            if (!c.isResolved() && table.getId().equals(c.getTableId())) {
+                tableCalls.add(c.deepCopy());
+            }
+        }
         return new CustomerTableSnapshot(
                 stateVersion,
                 table.deepCopy(),
                 activeSession,
                 copyCategories(),
                 copyMenuItems(),
-                tableOrders);
+                tableOrders,
+                tableCalls);
     }
 
     private StoreActionResult<Order> createOrderInternal(
@@ -851,6 +1182,7 @@ public class CafeStore {
             session.setStatus(SessionStatus.PAID);
             table.setStatus(TableStatus.CLEANING);
         }
+        releaseTableQrLockInternal(table);
 
         stateVersion++;
         List<Order> sessionOrders = findOrdersBySession(session.getId());
@@ -895,6 +1227,7 @@ public class CafeStore {
 
         table.setStatus(TableStatus.AVAILABLE);
         table.setCurrentSessionId(null);
+        releaseTableQrLockInternal(table);
         stateVersion++;
 
         String msg = table.getName() + " đã dọn xong và chuyển về Trống";
@@ -1207,6 +1540,7 @@ public class CafeStore {
     }
 
     private CafeStateSnapshot buildSnapshot() {
+        cleanupExpiredQrLocks();
         return new CafeStateSnapshot(
                 stateVersion,
                 System.currentTimeMillis(),
@@ -1216,7 +1550,8 @@ public class CafeStore {
                 copyMenuItems(),
                 copyOrders(),
                 copyPayments(),
-                copyUsers(true));
+                copyUsers(true),
+                copyServiceCalls(true));
     }
 
     private List<UserAccount> copyUsers(boolean safeOnly) {
@@ -1282,6 +1617,17 @@ public class CafeStore {
         for (AuditLogEntry entry : auditLogs) {
             list.add(entry.deepCopy());
         }
+        return list;
+    }
+
+    private List<ServiceCall> copyServiceCalls(boolean activeOnly) {
+        List<ServiceCall> list = new ArrayList<>();
+        for (ServiceCall c : serviceCalls) {
+            if (!activeOnly || !c.isResolved()) {
+                list.add(c.deepCopy());
+            }
+        }
+        list.sort(Comparator.comparingLong(ServiceCall::getCreatedAt).reversed());
         return list;
     }
 }

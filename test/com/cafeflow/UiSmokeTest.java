@@ -12,6 +12,7 @@ import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.server.CafeAdminRemoteImpl;
 import com.cafeflow.server.CafeStore;
+import com.cafeflow.server.HttpSocketServer;
 import com.cafeflow.server.PersistenceManager;
 import com.cafeflow.server.ServerMonitorFrame;
 import com.cafeflow.server.TcpServerEngine;
@@ -46,6 +47,8 @@ public final class UiSmokeTest {
         CafeStore store = new CafeStore(new PersistenceManager(tempDir));
         TcpServerEngine tcpServer = new TcpServerEngine(store, 0, null);
         tcpServer.start();
+        HttpSocketServer httpServer = new HttpSocketServer(store, tcpServer, 0, "127.0.0.1", null);
+        httpServer.start();
         int rmiPort = 12099;
         CafeAdminRemoteImpl rmiServer = new CafeAdminRemoteImpl(store, tcpServer, null);
         rmiServer.startRegistryAndBind("127.0.0.1", rmiPort);
@@ -65,7 +68,9 @@ public final class UiSmokeTest {
         try {
             SwingUtilities.invokeAndWait(() -> {
                 CafeTheme.applyGlobalLookAndFeel();
-                monitorRef[0] = new ServerMonitorFrame(tcpServer, () -> {});
+                monitorRef[0] = new ServerMonitorFrame(tcpServer, httpServer, store, () -> {});
+                TestAssert.assertEquals(12, monitorRef[0].getRenderedQrTableCount(),
+                        "ServerMonitorFrame renders 12 table QR cards");
                 loginRef[0] = new LoginFrame();
 
                 CafeRmiClient rmiClient = new CafeRmiClient("127.0.0.1", rmiPort);
@@ -92,6 +97,7 @@ public final class UiSmokeTest {
             guestClient.disconnect();
             if (ctxRef[0] != null) ctxRef[0].shutdown();
             rmiServer.stopAndUnexport();
+            httpServer.stop();
             tcpServer.stop();
         }
     }

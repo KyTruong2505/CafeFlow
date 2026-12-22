@@ -1,5 +1,7 @@
 package com.cafeflow;
 
+import com.cafeflow.common.model.CafeDatabaseSnapshot;
+import com.cafeflow.common.model.CafeTable;
 import com.cafeflow.common.model.Order;
 import com.cafeflow.common.model.Payment;
 import com.cafeflow.common.model.PaymentMethod;
@@ -8,6 +10,7 @@ import com.cafeflow.common.protocol.ProtocolPayloads.OrderItemDraft;
 import com.cafeflow.common.protocol.ProtocolPayloads.ProcessPaymentRequest;
 import com.cafeflow.server.CafeStore;
 import com.cafeflow.server.PersistenceManager;
+import com.cafeflow.server.SeedData;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,6 +21,7 @@ public final class PersistenceTest {
     public static void runAll(TestRunner runner) {
         runner.run("PersistenceManager saves and reloads CafeStore across restarts", PersistenceTest::testRestartPersistence);
         runner.run("PersistenceManager exports UTF-8 receipt text file via PrintWriter", PersistenceTest::testReceiptExport);
+        runner.run("PersistenceManager migrates legacy database missing QR tokens cleanly", PersistenceTest::testLegacyQrTokenMigration);
     }
 
     private static void testRestartPersistence() throws Exception {
@@ -72,5 +76,34 @@ public final class PersistenceTest {
         TestAssert.assertTrue(content.contains("CAFEFLOW"), "Receipt contains store header");
         TestAssert.assertTrue(content.contains(item.getName()), "Receipt contains Vietnamese item name");
         TestAssert.assertTrue(content.contains(payment.getId()), "Receipt contains payment ID");
+    }
+
+    private static void testLegacyQrTokenMigration() throws Exception {
+        Path tempDir = Files.createTempDirectory("cafeflow-legacy-mig-");
+        PersistenceManager pm = new PersistenceManager(tempDir);
+        CafeDatabaseSnapshot legacy = SeedData.createInitialDatabase();
+        for (CafeTable t : legacy.getTables()) {
+            t.setQrToken(null);
+        }
+        pm.save(new CafeDatabaseSnapshot(
+                legacy.getStateVersion(),
+                legacy.getIdSequence(),
+                legacy.getUsers(),
+                legacy.getTables(),
+                legacy.getSessions(),
+                legacy.getCategories(),
+                legacy.getMenuItems(),
+                legacy.getOrders(),
+                legacy.getPayments(),
+                legacy.getRequestRecords(),
+                legacy.getAuditLogs(),
+                null));
+
+        CafeStore migrated = new CafeStore(pm);
+        String adminToken = migrated.login("admin", "123456").authToken;
+        for (CafeTable t : migrated.getSnapshot(adminToken).getTables()) {
+            TestAssert.assertNotNull(t.getQrToken(), "Migrated legacy table receives QR token");
+            TestAssert.assertTrue(!t.getQrToken().isBlank(), "Migrated QR token is non-blank");
+        }
     }
 }

@@ -5,6 +5,7 @@ import com.cafeflow.common.model.CafeTable;
 import com.cafeflow.common.model.CustomerTableSnapshot;
 import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.protocol.ActionType;
+import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
@@ -132,11 +133,21 @@ public class CafeNetworkClient {
     }
 
     public CustomerJoinResult connectAsCustomer(String host, int tcpPort, String tableCodeOrId) throws IOException {
+        return connectAsCustomer(host, tcpPort, tableCodeOrId, null, null, "App Khách Desktop");
+    }
+
+    public CustomerJoinResult connectAsCustomer(
+            String host,
+            int tcpPort,
+            String tableCodeOrId,
+            String qrToken,
+            String deviceId,
+            String deviceHint) throws IOException {
         this.host = host;
         this.tcpPort = tcpPort;
         this.intentionalClose = false;
         openSocketAndStartReader();
-        return joinTableOnExistingConnection(tableCodeOrId);
+        return joinTableOnExistingConnection(tableCodeOrId, qrToken, deviceId, deviceHint);
     }
 
     @SuppressWarnings("unchecked")
@@ -155,7 +166,18 @@ public class CafeNetworkClient {
     }
 
     public CustomerJoinResult joinTableOnExistingConnection(String tableCodeOrId) throws IOException {
-        ResponsePacket response = send(ActionType.CUSTOMER_JOIN_TABLE, UUID.randomUUID().toString(), tableCodeOrId);
+        return joinTableOnExistingConnection(tableCodeOrId, null, null, "App Khách Desktop");
+    }
+
+    public CustomerJoinResult joinTableOnExistingConnection(
+            String tableCodeOrId,
+            String qrToken,
+            String deviceId,
+            String deviceHint) throws IOException {
+        ResponsePacket response = send(
+                ActionType.CUSTOMER_JOIN_TABLE,
+                UUID.randomUUID().toString(),
+                new CustomerJoinRequest(tableCodeOrId, qrToken, deviceId, deviceHint));
         if (!response.isSuccess()) {
             throw new IOException(response.getMessage());
         }
