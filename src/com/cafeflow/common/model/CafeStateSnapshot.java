@@ -53,6 +53,30 @@ public class CafeStateSnapshot implements Serializable {
         this.activeServiceCalls = activeServiceCalls;
     }
 
+    private List<Voucher> vouchers;
+    private BankAccountConfig bankConfig;
+
+    /** Gắn cấu hình khuyến mãi & tài khoản nhận chuyển khoản (trường mở rộng, tương thích dữ liệu cũ). */
+    public CafeStateSnapshot withPaymentSettings(List<Voucher> vouchers, BankAccountConfig bankConfig) {
+        this.vouchers = vouchers;
+        this.bankConfig = bankConfig;
+        return this;
+    }
+
+    /** Có thể null khi đọc tệp dữ liệu từ phiên bản cũ. */
+    public List<Voucher> getVouchersOrNull() {
+        return vouchers;
+    }
+
+    public List<Voucher> getVouchers() {
+        return vouchers == null ? List.of() : vouchers;
+    }
+
+    /** Có thể null khi đọc tệp dữ liệu từ phiên bản cũ. */
+    public BankAccountConfig getBankConfig() {
+        return bankConfig;
+    }
+
     public long getStateVersion() {
         return stateVersion;
     }

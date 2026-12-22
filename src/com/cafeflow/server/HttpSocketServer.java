@@ -13,11 +13,13 @@ import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.OrderItemDraft;
 import com.cafeflow.common.protocol.ProtocolPayloads.ProcessPaymentRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.TransferTableRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.UpdateItemStatusRequest;
 import com.cafeflow.common.protocol.PushEventType;
 import com.cafeflow.common.util.LanAddressUtil;
 import com.cafeflow.common.util.QrCodeGenerator;
 import com.cafeflow.common.util.SimpleJson;
+import com.cafeflow.common.util.VietQrUtil;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -207,12 +209,23 @@ public class HttpSocketServer {
                     String svg = QrCodeGenerator.toSvg(text, 3);
                     return new HttpResponse(200, "image/svg+xml; charset=UTF-8", svg.getBytes(StandardCharsets.UTF_8));
                 }
+                if ("/api/vietqr.svg".equals(path)) {
+                    long amount = parseLongSafe(req.query.getOrDefault("amount", "0"));
+                    String info = req.query.getOrDefault("info", "CAFEFLOW");
+                    var bank = store.getBankConfigInternal();
+                    if (!bank.isUsable()) {
+                        return HttpResponse.json(404, Map.of("ok", false, "errorCode", "VIETQR_DISABLED",
+                                "message", "Quán chưa cấu hình tài khoản nhận chuyển khoản"));
+                    }
+                    String svg = QrCodeGenerator.toSvg(VietQrUtil.buildPayload(bank, amount, info), 3);
+                    return new HttpResponse(200, "image/svg+xml; charset=UTF-8", svg.getBytes(StandardCharsets.UTF_8));
+                }
                 if ("/api/customer/state".equals(path)) {
                     String guestToken = req.headers.getOrDefault("x-guest-token", "");
                     var snap = store.getCustomerTableSnapshot(guestToken);
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("ok", true);
-                    out.put("snapshot", WebJsonMapper.toCustomerSnapshotMap(snap));
+                    out.put("snapshot", WebJsonMapper.toCustomerSnapshotMap(store.getBankConfigInternal(), snap));
                     return HttpResponse.json(200, out);
                 }
                 if ("/api/staff/state".equals(path)) {
@@ -269,7 +282,7 @@ public class HttpSocketServer {
                 out.put("ok", true);
                 out.put("guestToken", res.guestToken);
                 out.put("table", WebJsonMapper.toTableMap(res.table, false, null));
-                out.put("snapshot", WebJsonMapper.toCustomerSnapshotMap(res.customerSnapshot));
+                out.put("snapshot", WebJsonMapper.toCustomerSnapshotMap(store.getBankConfigInternal(), res.customerSnapshot));
                 return HttpResponse.json(200, out);
             }
             case "/api/customer/order" -> {
@@ -286,7 +299,7 @@ public class HttpSocketServer {
                         "ok", true,
                         "duplicate", res.duplicate,
                         "message", res.message,
-                        "snapshot", WebJsonMapper.toCustomerSnapshotMap(snap)));
+                        "snapshot", WebJsonMapper.toCustomerSnapshotMap(store.getBankConfigInternal(), snap)));
             }
             case "/api/customer/call-staff" -> {
                 String reason = SimpleJson.getString(body, "reason", "Nhờ hỗ trợ tại bàn");
@@ -299,7 +312,7 @@ public class HttpSocketServer {
                 return HttpResponse.json(200, Map.of(
                         "ok", true,
                         "message", res.message,
-                        "snapshot", WebJsonMapper.toCustomerSnapshotMap(snap)));
+                        "snapshot", WebJsonMapper.toCustomerSnapshotMap(store.getBankConfigInternal(), snap)));
             }
             case "/api/customer/request-payment" -> {
                 String methodHint = SimpleJson.getString(body, "methodHint", "");
@@ -315,7 +328,7 @@ public class HttpSocketServer {
                 return HttpResponse.json(200, Map.of(
                         "ok", true,
                         "message", res.message,
-                        "snapshot", WebJsonMapper.toCustomerSnapshotMap(snap)));
+                        "snapshot", WebJsonMapper.toCustomerSnapshotMap(store.getBankConfigInternal(), snap)));
             }
             case "/api/staff/login" -> {
                 String username = SimpleJson.getString(body, "username", "");
@@ -369,10 +382,23 @@ public class HttpSocketServer {
                         pm,
                         SimpleJson.getLong(body, "amountTendered", 0L),
                         SimpleJson.getBoolean(body, "closeTableImmediately", true),
-                        SimpleJson.getString(body, "note", "")));
+                        SimpleJson.getString(body, "note", ""),
+                        SimpleJson.getString(body, "voucherCode", ""),
+                        SimpleJson.getLong(body, "manualDiscount", 0L)));
                 log("WEB-PAY", res.message);
                 if (!res.duplicate) broadcast(res.pushType, res.message);
                 return HttpResponse.json(200, buildStaffResponseMap(authToken, user));
+            }
+            case "/api/staff/transfer-table" -> {
+                UserAccount user = store.requireAuthenticated(authToken);
+                var res = store.transferTable(authToken, reqId, new TransferTableRequest(
+                        SimpleJson.getString(body, "fromTableId", ""),
+                        SimpleJson.getString(body, "toTableId", "")));
+                log("WEB-TABLE", res.message);
+                if (!res.duplicate) broadcast(res.pushType, res.message);
+                Map<String, Object> out = buildStaffResponseMap(authToken, user);
+                out.put("message", res.message);
+                return HttpResponse.json(200, out);
             }
             case "/api/staff/clean-table" -> {
                 UserAccount user = store.requireAuthenticated(authToken);
@@ -414,13 +440,17 @@ public class HttpSocketServer {
 
     private Map<String, Object> buildStaffResponseMap(String authToken, UserAccount user) {
         CafeStateSnapshot snap = store.getSnapshot(authToken);
-        DashboardReport rep = user.hasRole(Role.MANAGER)
+        boolean manager = user.hasRole(Role.MANAGER);
+        DashboardReport rep = manager
                 ? store.getDashboardReport(authToken, LocalDate.now(), LocalDate.now())
+                : null;
+        DashboardReport week = manager
+                ? store.getDashboardReport(authToken, LocalDate.now().minusDays(6), LocalDate.now())
                 : null;
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("user", WebJsonMapper.toUserMap(user));
-        out.put("snapshot", WebJsonMapper.toStaffSnapshotMap(snap, publicBaseUrl, rep));
+        out.put("snapshot", WebJsonMapper.toStaffSnapshotMap(snap, publicBaseUrl, rep, week));
         return out;
     }
 
@@ -446,6 +476,14 @@ public class HttpSocketServer {
             drafts.add(new OrderItemDraft(menuItemId, qty, opts, note));
         }
         return drafts;
+    }
+
+    private static long parseLongSafe(String raw) {
+        try {
+            return Math.max(0L, Long.parseLong(raw.trim()));
+        } catch (Exception e) {
+            return 0L;
+        }
     }
 
     private void broadcast(PushEventType type, String summary) {

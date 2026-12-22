@@ -2,7 +2,9 @@ package com.cafeflow.server;
 
 import com.cafeflow.common.model.NetworkMonitorSnapshot.ConnectedClientInfo;
 import com.cafeflow.common.model.Order;
+import com.cafeflow.common.model.BankAccountConfig;
 import com.cafeflow.common.model.Payment;
+import com.cafeflow.common.model.Voucher;
 import com.cafeflow.common.model.UserAccount;
 import com.cafeflow.common.protocol.ActionType;
 import com.cafeflow.common.protocol.ProtocolPayloads.CancelItemRequest;
@@ -14,6 +16,7 @@ import com.cafeflow.common.protocol.ProtocolPayloads.LoginRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.LoginResult;
 import com.cafeflow.common.protocol.ProtocolPayloads.ProcessPaymentRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.RefundPaymentRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.TransferTableRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.UnlockQrRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.UpdateItemStatusRequest;
 import com.cafeflow.common.protocol.PushEventPacket;
@@ -283,6 +286,30 @@ public class ClientHandlerThread extends Thread {
                     response = toResponse(corrId, reqId, res);
                     pushType = res.pushType;
                     pushSummary = res.message;
+                }
+                case TRANSFER_TABLE -> {
+                    TransferTableRequest tReq = (TransferTableRequest) req.getPayload();
+                    var res = store.transferTable(token, reqId, tReq);
+                    engine.log("TABLE", res.message + " (bởi " + username + ")");
+                    response = toResponse(corrId, reqId, res);
+                    pushType = res.pushType;
+                    pushSummary = res.message;
+                }
+                case SAVE_VOUCHER -> {
+                    Voucher saved = store.saveVoucher(token, (Voucher) req.getPayload());
+                    String msg = "Đã lưu mã giảm giá " + saved.getCode();
+                    engine.log("PROMO", msg + " (bởi " + username + ")");
+                    response = ResponsePacket.ok(corrId, reqId, false, msg, saved, store.getStateVersion());
+                    pushType = PushEventType.MENU_UPDATED;
+                    pushSummary = msg;
+                }
+                case SAVE_BANK_CONFIG -> {
+                    BankAccountConfig saved = store.saveBankConfig(token, (BankAccountConfig) req.getPayload());
+                    String msg = "Đã cập nhật tài khoản nhận chuyển khoản " + saved.getBankShortName();
+                    engine.log("VIETQR", msg + " (bởi " + username + ")");
+                    response = ResponsePacket.ok(corrId, reqId, false, msg, saved, store.getStateVersion());
+                    pushType = PushEventType.MENU_UPDATED;
+                    pushSummary = msg;
                 }
                 default -> response = ResponsePacket.fail(
                         corrId, reqId, "UNSUPPORTED_ACTION", "Thao tác không được hỗ trợ", store.getStateVersion());

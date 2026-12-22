@@ -42,19 +42,22 @@ public final class CafeTheme {
     private static final String VIETNAMESE_PROBE = "Cà phê Sữa Đá - Đang pha chế - Sẵn sàng - 35.000 đ";
 
     public static final String FONT_UI_FAMILY = resolveFontFamily(
-            new String[]{"Segoe UI", "Tahoma", "Arial", "DejaVu Sans", "SansSerif"}, Font.PLAIN);
+            new String[]{"Segoe UI", "SF Pro Text", "Helvetica Neue", "Inter", "Roboto", "Tahoma", "Arial",
+                    "DejaVu Sans", "SansSerif"}, Font.PLAIN);
     public static final String FONT_MONO_FAMILY = resolveFontFamily(
-            new String[]{"Consolas", "Courier New", "DejaVu Sans Mono", "Monospaced"}, Font.PLAIN);
+            new String[]{"Consolas", "SF Mono", "Menlo", "Courier New", "DejaVu Sans Mono", "Monospaced"}, Font.PLAIN);
 
-    public static final Color BG_CREAM = new Color(247, 246, 243);
+    public static final Color BG_CREAM = new Color(246, 243, 238);
     public static final Color BG_CARD = Color.WHITE;
-    public static final Color BG_SIDEBAR = new Color(28, 25, 23);
-    public static final Color BG_SUBTLE = new Color(239, 236, 230);
-    public static final Color ACCENT_CARAMEL = new Color(140, 74, 39);
-    public static final Color ACCENT_ESPRESSO = new Color(28, 25, 23);
-    public static final Color TEXT_DARK = new Color(28, 25, 23);
-    public static final Color TEXT_MUTED = new Color(120, 113, 108);
-    public static final Color BORDER_WARM = new Color(229, 225, 216);
+    public static final Color BG_SIDEBAR = new Color(33, 26, 22);
+    public static final Color BG_SUBTLE = new Color(240, 235, 228);
+    public static final Color ACCENT_CARAMEL = new Color(176, 98, 48);
+    public static final Color ACCENT_CARAMEL_SOFT = new Color(250, 238, 228);
+    public static final Color ACCENT_ESPRESSO = new Color(42, 33, 28);
+    public static final Color TEXT_DARK = new Color(33, 26, 22);
+    public static final Color TEXT_MUTED = new Color(122, 112, 105);
+    public static final Color BORDER_WARM = new Color(231, 225, 215);
+    public static final Color HEADER_MUTED = new Color(196, 186, 176);
 
     public static final Color GREEN_FG = new Color(22, 101, 52);
     public static final Color GREEN_BG = new Color(220, 252, 231);
@@ -65,6 +68,7 @@ public final class CafeTheme {
     public static final Color RED_FG = new Color(185, 28, 28);
     public static final Color RED_BG = new Color(254, 226, 226);
 
+    public static final Font FONT_DISPLAY = new Font(FONT_UI_FAMILY, Font.BOLD, 28);
     public static final Font FONT_HERO = new Font(FONT_UI_FAMILY, Font.BOLD, 25);
     public static final Font FONT_TITLE = new Font(FONT_UI_FAMILY, Font.BOLD, 18);
     public static final Font FONT_SECTION = new Font(FONT_UI_FAMILY, Font.BOLD, 14);
@@ -148,7 +152,210 @@ public final class CafeTheme {
         UIManager.put("TabbedPane.selected", Color.WHITE);
         UIManager.put("TabbedPane.contentAreaColor", BG_CREAM);
         UIManager.put("TabbedPane.focus", ACCENT_CARAMEL);
-        UIManager.put("TabbedPane.tabInsets", new Insets(8, 16, 8, 16));
+        UIManager.put("TabbedPane.tabInsets", new Insets(10, 18, 10, 18));
+        UIManager.put("ToolTip.background", ACCENT_ESPRESSO);
+        UIManager.put("ToolTip.foreground", Color.WHITE);
+        UIManager.put("ToolTip.font", FONT_SMALL_BOLD);
+        UIManager.put("ToolTip.border", BorderFactory.createEmptyBorder(6, 9, 6, 9));
+        UIManager.put("SplitPane.background", BG_CREAM);
+        UIManager.put("SplitPane.dividerSize", 8);
+        UIManager.put("SplitPaneDivider.border", BorderFactory.createEmptyBorder());
+        UIManager.put("ScrollPane.border", BorderFactory.createEmptyBorder());
+    }
+
+    /** Tab phẳng kiểu hiện đại: gạch chân màu caramel cho tab đang chọn, không viền nội dung. */
+    public static void styleTabs(javax.swing.JTabbedPane tabs, boolean primary) {
+        tabs.setUI(new CafeTabbedPaneUI(primary));
+        tabs.setFont(primary ? FONT_SECTION : FONT_BODY_BOLD);
+        tabs.setBackground(primary ? BG_CARD : BG_CREAM);
+        tabs.setForeground(TEXT_DARK);
+        tabs.setOpaque(false);
+        tabs.setFocusable(false);
+    }
+
+    public static JLabel sectionTitle(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(FONT_SECTION);
+        l.setForeground(TEXT_DARK);
+        return l;
+    }
+
+    public static JLabel mutedLabel(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(FONT_SMALL);
+        l.setForeground(TEXT_MUTED);
+        return l;
+    }
+
+    /** Thẻ KPI: nhãn nhỏ, số lớn, dòng phụ; có vạch màu nhấn bên trái. */
+    public static JPanel kpiCard(String label, JLabel valueLbl, JLabel subLbl, Color accent) {
+        JPanel card = new AccentCard(accent);
+        card.setLayout(new java.awt.GridLayout(subLbl == null ? 2 : 3, 1, 0, 2));
+        JLabel title = new JLabel(label);
+        title.setFont(FONT_SMALL_BOLD);
+        title.setForeground(TEXT_MUTED);
+        valueLbl.setFont(new Font(FONT_UI_FAMILY, Font.BOLD, 21));
+        valueLbl.setForeground(TEXT_DARK);
+        card.add(title);
+        card.add(valueLbl);
+        if (subLbl != null) {
+            subLbl.setFont(FONT_SMALL);
+            subLbl.setForeground(TEXT_MUTED);
+            card.add(subLbl);
+        }
+        return card;
+    }
+
+    public static JButton smallButton(JButton b) {
+        b.setFont(FONT_SMALL_BOLD);
+        b.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+        return b;
+    }
+
+    public static javax.swing.JToggleButton chipToggle(String text) {
+        return new ChipToggle(text);
+    }
+
+    /** Nút chọn dạng chip: nền tối khi đang chọn, viền nhạt khi không chọn. */
+    public static class ChipToggle extends javax.swing.JToggleButton {
+        public ChipToggle(String text) {
+            super(text);
+            setFont(FONT_BODY_BOLD);
+            setFocusPainted(false);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setBorder(BorderFactory.createEmptyBorder(9, 14, 9, 14));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            boolean sel = isSelected();
+            g2.setColor(sel ? ACCENT_ESPRESSO : (getModel().isRollover() ? BG_SUBTLE : BG_CARD));
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+            if (!sel) {
+                g2.setColor(BORDER_WARM);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+            }
+            g2.dispose();
+            setForeground(sel ? Color.WHITE : TEXT_DARK);
+            super.paintComponent(g);
+        }
+    }
+
+    /** Thẻ trắng bo góc với vạch màu nhấn bên trái. */
+    public static class AccentCard extends JPanel {
+        private final Color accent;
+
+        public AccentCard(Color accent) {
+            this.accent = accent;
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 14));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(BG_CARD);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+            g2.setColor(BORDER_WARM);
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+            if (accent != null) {
+                g2.setColor(accent);
+                g2.fillRoundRect(0, 10, 4, Math.max(10, getHeight() - 20), 4, 4);
+            }
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class CafeTabbedPaneUI extends javax.swing.plaf.basic.BasicTabbedPaneUI {
+        private final boolean primary;
+
+        CafeTabbedPaneUI(boolean primary) {
+            this.primary = primary;
+        }
+
+        @Override
+        protected void installDefaults() {
+            super.installDefaults();
+            tabInsets = primary ? new Insets(12, 20, 12, 20) : new Insets(8, 14, 8, 14);
+            selectedTabPadInsets = new Insets(0, 0, 0, 0);
+            tabAreaInsets = primary ? new Insets(0, 14, 0, 14) : new Insets(0, 0, 6, 0);
+            contentBorderInsets = new Insets(0, 0, 0, 0);
+        }
+
+        @Override
+        protected void paintTabArea(Graphics g, int tabPlacement, int selectedIndex) {
+            if (primary) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setColor(BG_CARD);
+                g2.fillRect(0, 0, tabPane.getWidth(), calculateTabAreaHeight(tabPlacement, runCount, maxTabHeight));
+                g2.setColor(BORDER_WARM);
+                int h = calculateTabAreaHeight(tabPlacement, runCount, maxTabHeight);
+                g2.drawLine(0, h - 1, tabPane.getWidth(), h - 1);
+                g2.dispose();
+            }
+            super.paintTabArea(g, tabPlacement, selectedIndex);
+        }
+
+        @Override
+        protected void paintTabBackground(Graphics g, int tabPlacement, int tabIndex, int x, int y, int w, int h, boolean isSelected) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            if (primary) {
+                if (isSelected) {
+                    g2.setColor(ACCENT_CARAMEL);
+                    g2.fillRoundRect(x + 10, y + h - 3, w - 20, 3, 3, 3);
+                } else if (getRolloverTab() == tabIndex) {
+                    g2.setColor(BG_SUBTLE);
+                    g2.fillRoundRect(x + 4, y + 6, w - 8, h - 12, 10, 10);
+                }
+            } else {
+                g2.setColor(isSelected ? ACCENT_ESPRESSO : (getRolloverTab() == tabIndex ? BG_SUBTLE : new Color(0, 0, 0, 0)));
+                g2.fillRoundRect(x + 2, y + 3, w - 4, h - 6, 10, 10);
+            }
+            g2.dispose();
+        }
+
+        @Override
+        protected void paintText(Graphics g, int tabPlacement, Font font, java.awt.FontMetrics metrics, int tabIndex,
+                                 String title, Rectangle textRect, boolean isSelected) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setFont(font);
+            Color c;
+            if (primary) {
+                c = isSelected ? TEXT_DARK : TEXT_MUTED;
+            } else {
+                c = isSelected ? Color.WHITE : TEXT_MUTED;
+            }
+            g2.setColor(c);
+            g2.drawString(title, textRect.x, textRect.y + metrics.getAscent());
+            g2.dispose();
+        }
+
+        @Override
+        protected void paintTabBorder(Graphics g, int tabPlacement, int tabIndex, int x, int y, int w, int h, boolean isSelected) {
+        }
+
+        @Override
+        protected void paintFocusIndicator(Graphics g, int tabPlacement, Rectangle[] rects, int tabIndex,
+                                           Rectangle iconRect, Rectangle textRect, boolean isSelected) {
+        }
+
+        @Override
+        protected void paintContentBorder(Graphics g, int tabPlacement, int selectedIndex) {
+        }
+
+        @Override
+        protected int calculateTabHeight(int tabPlacement, int tabIndex, int fontHeight) {
+            return super.calculateTabHeight(tabPlacement, tabIndex, fontHeight) + (primary ? 4 : 0);
+        }
     }
 
     public static Border cardBorder() {
@@ -158,8 +365,8 @@ public final class CafeTheme {
     }
 
     public static JPanel createCardPanel() {
-        RoundedPanel p = new RoundedPanel(12, BG_CARD, BORDER_WARM);
-        p.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
+        RoundedPanel p = new RoundedPanel(16, BG_CARD, BORDER_WARM);
+        p.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
         return p;
     }
 
@@ -174,7 +381,7 @@ public final class CafeTheme {
         field.setBackground(Color.WHITE);
         field.setForeground(TEXT_DARK);
         field.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(BORDER_WARM, 1),
+                new javax.swing.border.LineBorder(BORDER_WARM, 1, true),
                 BorderFactory.createEmptyBorder(7, 10, 7, 10)));
     }
 
@@ -248,7 +455,7 @@ public final class CafeTheme {
     }
 
     public static void styleTable(JTable table) {
-        table.setRowHeight(34);
+        table.setRowHeight(36);
         table.setFont(FONT_BODY);
         table.setForeground(TEXT_DARK);
         table.setBackground(Color.WHITE);
@@ -276,7 +483,7 @@ public final class CafeTheme {
                 c.setFont(FONT_BODY);
                 c.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
                 if (!isSelected) {
-                    c.setBackground(Color.WHITE);
+                    c.setBackground(row % 2 == 0 ? Color.WHITE : new Color(251, 249, 246));
                 }
                 return c;
             }
@@ -348,7 +555,7 @@ public final class CafeTheme {
             setBorderPainted(false);
             setOpaque(false);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
+            setBorder(BorderFactory.createEmptyBorder(9, 16, 9, 16));
             addMouseListener(new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
                 @Override public void mouseExited(MouseEvent e) { hovered = false; pressed = false; repaint(); }
@@ -374,10 +581,10 @@ public final class CafeTheme {
                 }
             }
             g2.setColor(fill);
-            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
             if (borderCol != null) {
                 g2.setColor(isEnabled() ? borderCol : new Color(210, 204, 198));
-                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
             }
             g2.dispose();
             super.paintComponent(g);

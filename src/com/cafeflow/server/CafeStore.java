@@ -1,12 +1,14 @@
 package com.cafeflow.server;
 
 import com.cafeflow.common.model.AuditLogEntry;
+import com.cafeflow.common.model.BankAccountConfig;
 import com.cafeflow.common.model.CafeDatabaseSnapshot;
 import com.cafeflow.common.model.CafeStateSnapshot;
 import com.cafeflow.common.model.CafeTable;
 import com.cafeflow.common.model.CustomerTableSnapshot;
 import com.cafeflow.common.model.DashboardReport;
 import com.cafeflow.common.model.DashboardReport.CancelledItemInfo;
+import com.cafeflow.common.model.DashboardReport.DailyRevenue;
 import com.cafeflow.common.model.DashboardReport.TopSellingItem;
 import com.cafeflow.common.model.MenuCategory;
 import com.cafeflow.common.model.MenuItem;
@@ -26,6 +28,7 @@ import com.cafeflow.common.model.SessionStatus;
 import com.cafeflow.common.model.TableSession;
 import com.cafeflow.common.model.TableStatus;
 import com.cafeflow.common.model.UserAccount;
+import com.cafeflow.common.model.Voucher;
 import com.cafeflow.common.protocol.ProtocolPayloads.CancelItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CreateOrderRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.CustomerJoinResult;
@@ -35,6 +38,7 @@ import com.cafeflow.common.protocol.ProtocolPayloads.ProcessPaymentRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.RefundPaymentRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveMenuItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveUserRequest;
+import com.cafeflow.common.protocol.ProtocolPayloads.TransferTableRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.UpdateItemStatusRequest;
 import com.cafeflow.common.protocol.PushEventType;
 import com.cafeflow.common.util.FormatUtil;
@@ -125,6 +129,9 @@ public class CafeStore {
     private final Map<String, RequestRecord> requestRecords = new LinkedHashMap<>();
     private final List<AuditLogEntry> auditLogs = new ArrayList<>();
     private final List<ServiceCall> serviceCalls = new ArrayList<>();
+    private final List<Voucher> vouchers = new ArrayList<>();
+    private BankAccountConfig bankConfig = BankAccountConfig.defaultDemo();
+    private boolean migratedOnLoad = false;
 
     public CafeStore(PersistenceManager persistenceManager) {
         this.persistenceManager = persistenceManager;
@@ -140,7 +147,7 @@ public class CafeStore {
                 persist();
             } else {
                 applyDatabaseSnapshot(loaded);
-                if (ensureAdditionalSeedUsers()) {
+                if (ensureAdditionalSeedUsers() | migratedOnLoad) {
                     persist();
                 }
             }
@@ -201,6 +208,19 @@ public class CafeStore {
         if (db.getServiceCalls() != null) {
             this.serviceCalls.addAll(db.getServiceCalls());
         }
+        this.vouchers.clear();
+        if (db.getVouchersOrNull() == null) {
+            this.vouchers.addAll(SeedData.defaultVouchers());
+            migratedOnLoad = true;
+        } else {
+            this.vouchers.addAll(db.getVouchersOrNull());
+        }
+        if (db.getBankConfig() == null) {
+            this.bankConfig = BankAccountConfig.defaultDemo();
+            migratedOnLoad = true;
+        } else {
+            this.bankConfig = db.getBankConfig();
+        }
     }
 
     private void persist() {
@@ -217,7 +237,8 @@ public class CafeStore {
                     copyPayments(),
                     new LinkedHashMap<>(requestRecords),
                     copyAuditLogs(),
-                    copyServiceCalls(false));
+                    copyServiceCalls(false))
+                    .withPaymentSettings(copyVouchers(), bankConfig.deepCopy());
             persistenceManager.save(snapshot);
         } catch (IOException e) {
             throw new StoreException("PERSIST_SAVE_ERROR", "Lỗi lưu dữ liệu: " + e.getMessage());
@@ -1124,7 +1145,8 @@ public class CafeStore {
             throw new StoreException("VALIDATION_ERROR", "Thiếu thông tin thanh toán");
         }
         String payloadHash = FormatUtil.sha256Hex(
-                req.sessionId + ":" + req.method.name() + ":" + req.amountTendered + ":" + req.closeTableImmediately);
+                req.sessionId + ":" + req.method.name() + ":" + req.amountTendered + ":" + req.closeTableImmediately
+                        + ":" + Voucher.normalizeCode(req.voucherCode) + ":" + req.manualDiscount);
         StoreActionResult<Payment> cached = checkIdempotency(requestId, "PROCESS_PAYMENT", payloadHash, Payment.class);
         if (cached != null) {
             return cached;
@@ -1135,10 +1157,13 @@ public class CafeStore {
             throw new StoreException("INVALID_STATE", "Phiên này đã được thanh toán trước đó");
         }
 
-        long totalDue = computeSessionTotal(session);
-        if (totalDue <= 0) {
+        long subtotal = computeSessionTotal(session);
+        if (subtotal <= 0) {
             throw new StoreException("INVALID_STATE", "Không có món hợp lệ cần thanh toán");
         }
+
+        DiscountQuote quote = quoteDiscount(subtotal, req.voucherCode, req.manualDiscount, req.note);
+        long totalDue = quote.total;
 
         long tendered;
         long change;
@@ -1170,6 +1195,7 @@ public class CafeStore {
                 actor.getFullName(),
                 System.currentTimeMillis(),
                 req.note);
+        payment.applyDiscountBreakdown(subtotal, quote.discount, quote.voucherCode, quote.label);
         payments.add(payment);
         session.setPaymentId(payment.getId());
 
@@ -1188,12 +1214,192 @@ public class CafeStore {
         List<Order> sessionOrders = findOrdersBySession(session.getId());
         persistenceManager.saveReceipt(payment, sessionOrders);
 
-        String msg = "Thanh toán " + payment.getId() + " (" + table.getName() + "): " + FormatUtil.formatVnd(totalDue);
+        String msg = "Thanh toán " + payment.getId() + " (" + table.getName() + "): " + FormatUtil.formatVnd(totalDue)
+                + (quote.discount > 0 ? " — đã giảm " + FormatUtil.formatVnd(quote.discount) + " [" + quote.label + "]" : "");
         recordAudit(actor, "PROCESS_PAYMENT", payment.getId(), msg + " [" + req.method.getDisplayName() + "]");
         Payment copy = payment.deepCopy();
         storeIdempotency(requestId, "PROCESS_PAYMENT", actor.getId(), payloadHash, copy, msg);
         persist();
         return new StoreActionResult<>(copy, false, msg, PushEventType.PAYMENT_RECORDED, stateVersion);
+    }
+
+    private static final class DiscountQuote {
+        final long discount;
+        final long total;
+        final String voucherCode;
+        final String label;
+
+        DiscountQuote(long discount, long total, String voucherCode, String label) {
+            this.discount = discount;
+            this.total = total;
+            this.voucherCode = voucherCode;
+            this.label = label;
+        }
+    }
+
+    /** Tính giảm giá chính thức phía Server: mã voucher + giảm thủ công, không bao giờ vượt quá tạm tính. */
+    private DiscountQuote quoteDiscount(long subtotal, String rawVoucherCode, long manualDiscount, String note) {
+        long discount = 0L;
+        List<String> labels = new ArrayList<>();
+        String code = Voucher.normalizeCode(rawVoucherCode);
+        String appliedCode = null;
+        if (!code.isEmpty()) {
+            Voucher v = vouchers.stream().filter(x -> x.getCode().equals(code)).findFirst()
+                    .orElseThrow(() -> new StoreException("VALIDATION_ERROR", "Mã giảm giá " + code + " không tồn tại"));
+            String reason = v.checkApplicable(subtotal);
+            if (reason != null) {
+                throw new StoreException("VALIDATION_ERROR", reason);
+            }
+            discount += v.computeDiscount(subtotal);
+            appliedCode = v.getCode();
+            labels.add(v.getCode());
+        }
+        if (manualDiscount < 0) {
+            throw new StoreException("VALIDATION_ERROR", "Số tiền giảm thủ công không hợp lệ");
+        }
+        if (manualDiscount > 0) {
+            if (note == null || note.isBlank()) {
+                throw new StoreException("VALIDATION_ERROR", "Giảm giá thủ công bắt buộc nhập lý do vào ô ghi chú");
+            }
+            discount += manualDiscount;
+            labels.add("Giảm tay " + FormatUtil.formatVnd(manualDiscount));
+        }
+        discount = Math.min(discount, subtotal);
+        return new DiscountQuote(discount, subtotal - discount, appliedCode, String.join(" + ", labels));
+    }
+
+    public synchronized StoreActionResult<CafeTable> transferTable(
+            String authToken,
+            String requestId,
+            TransferTableRequest req) {
+        UserAccount actor = requireRole(authToken, Role.WAITER, Role.CASHIER, Role.MANAGER);
+        if (req == null) {
+            throw new StoreException("VALIDATION_ERROR", "Thiếu thông tin chuyển bàn");
+        }
+        String fromId = requireText(req.fromTableId, "Thiếu bàn nguồn");
+        String toId = requireText(req.toTableId, "Thiếu bàn đích");
+        if (fromId.equals(toId)) {
+            throw new StoreException("VALIDATION_ERROR", "Bàn nguồn và bàn đích phải khác nhau");
+        }
+        String payloadHash = FormatUtil.sha256Hex("TRANSFER:" + fromId + "->" + toId);
+        StoreActionResult<CafeTable> cached = checkIdempotency(requestId, "TRANSFER_TABLE", payloadHash, CafeTable.class);
+        if (cached != null) {
+            return cached;
+        }
+
+        CafeTable source = findTableOrThrow(fromId);
+        CafeTable target = findTableOrThrow(toId);
+        if (source.getCurrentSessionId() == null || source.getStatus() == TableStatus.AVAILABLE) {
+            throw new StoreException("INVALID_STATE", source.getName() + " đang trống, không có khách để chuyển");
+        }
+        if (source.getStatus() == TableStatus.CLEANING) {
+            throw new StoreException("INVALID_STATE", source.getName() + " đã thanh toán, chờ dọn — không thể chuyển");
+        }
+        if (target.getStatus() == TableStatus.CLEANING) {
+            throw new StoreException("INVALID_STATE", target.getName() + " đang chờ dọn, vui lòng dọn xong trước");
+        }
+        TableSession srcSession = findSessionOrThrow(source.getCurrentSessionId());
+        if (srcSession.getStatus() == SessionStatus.PAID || srcSession.getStatus() == SessionStatus.CLOSED) {
+            throw new StoreException("INVALID_STATE", "Phiên của " + source.getName() + " đã thanh toán");
+        }
+
+        List<Order> movedOrders = findOrdersBySession(srcSession.getId());
+        movedOrders.sort(Comparator.comparingLong(Order::getCreatedAt));
+        boolean merge = target.getCurrentSessionId() != null && target.getStatus() != TableStatus.AVAILABLE;
+        String msg;
+        if (!merge) {
+            srcSession.relocateTo(target.getId(), target.getName());
+            for (Order o : movedOrders) {
+                o.relocate(srcSession.getId(), target.getId(), target.getName(), o.getRoundNumber());
+            }
+            target.setStatus(source.getStatus());
+            target.setCurrentSessionId(srcSession.getId());
+            msg = "Đã chuyển khách từ " + source.getName() + " sang " + target.getName();
+        } else {
+            TableSession tgtSession = findSessionOrThrow(target.getCurrentSessionId());
+            if (tgtSession.getStatus() == SessionStatus.PAID || tgtSession.getStatus() == SessionStatus.CLOSED) {
+                throw new StoreException("INVALID_STATE", "Phiên của " + target.getName() + " đã thanh toán");
+            }
+            for (Order o : movedOrders) {
+                int round = tgtSession.nextRoundNumber();
+                o.relocate(tgtSession.getId(), target.getId(), target.getName(), round);
+                tgtSession.addOrderId(o.getId());
+            }
+            srcSession.clearOrderIds();
+            srcSession.setStatus(SessionStatus.CLOSED);
+            srcSession.setClosedAt(System.currentTimeMillis());
+            tgtSession.setStatus(SessionStatus.OPEN);
+            target.setStatus(TableStatus.SERVING);
+            msg = "Đã gộp " + source.getName() + " vào " + target.getName()
+                    + " (" + movedOrders.size() + " lượt gọi, tổng mới " + FormatUtil.formatVnd(computeSessionTotal(tgtSession)) + ")";
+        }
+
+        source.setStatus(TableStatus.AVAILABLE);
+        source.setCurrentSessionId(null);
+        releaseTableQrLockInternal(source);
+        stateVersion++;
+
+        recordAudit(actor, merge ? "MERGE_TABLE" : "TRANSFER_TABLE", source.getName() + " → " + target.getName(), msg);
+        CafeTable copy = target.deepCopy();
+        storeIdempotency(requestId, "TRANSFER_TABLE", actor.getId(), payloadHash, copy, msg);
+        persist();
+        return new StoreActionResult<>(copy, false, msg, PushEventType.TABLE_UPDATED, stateVersion);
+    }
+
+    public synchronized Voucher saveVoucher(String authToken, Voucher input) {
+        UserAccount actor = requireRole(authToken, Role.MANAGER);
+        if (input == null) {
+            throw new StoreException("VALIDATION_ERROR", "Thiếu thông tin mã giảm giá");
+        }
+        String code = Voucher.normalizeCode(input.getCode());
+        if (!code.matches("[A-Z0-9_-]{3,20}")) {
+            throw new StoreException("VALIDATION_ERROR", "Mã giảm giá gồm 3–20 ký tự chữ/số (VD: GIAM10)");
+        }
+        if (input.getValue() <= 0) {
+            throw new StoreException("VALIDATION_ERROR", "Giá trị giảm phải lớn hơn 0");
+        }
+        if (input.getType() == Voucher.DiscountType.PERCENT && input.getValue() > 100) {
+            throw new StoreException("VALIDATION_ERROR", "Giảm theo % không được vượt quá 100%");
+        }
+        Voucher saved = new Voucher(code, requireText(input.getName(), "Vui lòng nhập tên chương trình"),
+                input.getType(), input.getValue(), input.getMaxDiscount(), input.getMinSubtotal(), input.isActive());
+        boolean exists = false;
+        for (int i = 0; i < vouchers.size(); i++) {
+            if (vouchers.get(i).getCode().equals(code)) {
+                vouchers.set(i, saved);
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            vouchers.add(saved);
+        }
+        stateVersion++;
+        recordAudit(actor, exists ? "UPDATE_VOUCHER" : "CREATE_VOUCHER", code,
+                saved.describe() + (saved.isActive() ? "" : " [Tạm dừng]"));
+        persist();
+        return saved.deepCopy();
+    }
+
+    public synchronized BankAccountConfig saveBankConfig(String authToken, BankAccountConfig input) {
+        UserAccount actor = requireRole(authToken, Role.MANAGER);
+        if (input == null) {
+            throw new StoreException("VALIDATION_ERROR", "Thiếu thông tin tài khoản ngân hàng");
+        }
+        if (!input.getBankBin().matches("\\d{6}")) {
+            throw new StoreException("VALIDATION_ERROR", "Mã ngân hàng (BIN) gồm 6 chữ số, VD: 970436");
+        }
+        if (!input.getAccountNumber().matches("[0-9A-Za-z]{4,19}")) {
+            throw new StoreException("VALIDATION_ERROR", "Số tài khoản không hợp lệ (4–19 ký tự chữ/số)");
+        }
+        requireText(input.getAccountName(), "Vui lòng nhập tên chủ tài khoản");
+        this.bankConfig = input.deepCopy();
+        stateVersion++;
+        recordAudit(actor, "UPDATE_BANK_CONFIG", bankConfig.getBankShortName(),
+                "Tài khoản nhận CK: " + bankConfig.getBankShortName() + " · " + bankConfig.getAccountNumber()
+                        + " · " + bankConfig.getAccountName() + (bankConfig.isEnabled() ? "" : " [Tắt VietQR]"));
+        persist();
+        return bankConfig.deepCopy();
     }
 
     public synchronized StoreActionResult<CafeTable> markTableCleaned(
@@ -1403,6 +1609,17 @@ public class CafeStore {
             sessionById.put(s.getId(), s);
         }
 
+        LinkedHashMap<LocalDate, long[]> byDay = new LinkedHashMap<>();
+        LocalDate cursor = end.minusDays(Math.min(92, java.time.temporal.ChronoUnit.DAYS.between(start, end)));
+        while (!cursor.isAfter(end)) {
+            byDay.put(cursor, new long[2]);
+            cursor = cursor.plusDays(1);
+        }
+        long[] hourlyRevenue = new long[24];
+        int[] hourlyBills = new int[24];
+        long discountTotal = 0L;
+        int discountedBills = 0;
+
         Map<String, Integer> itemQty = new HashMap<>();
         Map<String, Long> itemRev = new HashMap<>();
         Map<String, String> itemNames = new HashMap<>();
@@ -1420,6 +1637,19 @@ public class CafeStore {
                 } else {
                     bankRevenue += p.getTotalAmount();
                 }
+                if (p.getDiscountAmount() > 0) {
+                    discountTotal += p.getDiscountAmount();
+                    discountedBills++;
+                }
+                long[] dayBucket = byDay.get(payDay);
+                if (dayBucket != null) {
+                    dayBucket[0] += p.getTotalAmount();
+                    dayBucket[1]++;
+                }
+                int hour = java.time.Instant.ofEpochMilli(p.getPaidAt())
+                        .atZone(java.time.ZoneId.systemDefault()).getHour();
+                hourlyRevenue[hour] += p.getTotalAmount();
+                hourlyBills[hour]++;
                 for (Order o : findOrdersBySession(p.getSessionId())) {
                     for (OrderItem item : o.getItems()) {
                         if (item.getStatus() == OrderItemStatus.CANCELLED) {
@@ -1441,8 +1671,9 @@ public class CafeStore {
             String mid = e.getKey();
             topItems.add(new TopSellingItem(mid, itemNames.get(mid), e.getValue(), itemRev.getOrDefault(mid, 0L)));
         }
-        topItems.sort(Comparator.comparingInt(TopSellingItem::getTotalQuantity).reversed()
-                .thenComparingLong(TopSellingItem::getTotalRevenue).reversed());
+        topItems.sort(Comparator.comparingInt(TopSellingItem::getTotalQuantity)
+                .thenComparingLong(TopSellingItem::getTotalRevenue)
+                .reversed());
 
         List<CancelledItemInfo> cancelled = new ArrayList<>();
         for (Order o : orders) {
@@ -1469,6 +1700,11 @@ public class CafeStore {
                 .filter(t -> t.getStatus() == TableStatus.SERVING || t.getStatus() == TableStatus.WAITING_PAYMENT)
                 .count();
 
+        List<DailyRevenue> daily = new ArrayList<>();
+        for (Map.Entry<LocalDate, long[]> e : byDay.entrySet()) {
+            daily.add(new DailyRevenue(e.getKey(), e.getValue()[0], (int) e.getValue()[1]));
+        }
+
         return new DashboardReport(
                 start,
                 end,
@@ -1480,7 +1716,8 @@ public class CafeStore {
                 refundedAmount,
                 activeServingCount,
                 topItems,
-                cancelled);
+                cancelled)
+                .withTrends(discountTotal, discountedBills, daily, hourlyRevenue, hourlyBills);
     }
 
     public synchronized List<AuditLogEntry> getAuditLogs(String authToken, int limit) {
@@ -1551,7 +1788,8 @@ public class CafeStore {
                 copyOrders(),
                 copyPayments(),
                 copyUsers(true),
-                copyServiceCalls(true));
+                copyServiceCalls(true))
+                .withPaymentSettings(copyVouchers(), bankConfig.deepCopy());
     }
 
     private List<UserAccount> copyUsers(boolean safeOnly) {
@@ -1618,6 +1856,18 @@ public class CafeStore {
             list.add(entry.deepCopy());
         }
         return list;
+    }
+
+    private List<Voucher> copyVouchers() {
+        List<Voucher> list = new ArrayList<>(vouchers.size());
+        for (Voucher v : vouchers) {
+            list.add(v.deepCopy());
+        }
+        return list;
+    }
+
+    public synchronized BankAccountConfig getBankConfigInternal() {
+        return bankConfig.deepCopy();
     }
 
     private List<ServiceCall> copyServiceCalls(boolean activeOnly) {

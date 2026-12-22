@@ -1,11 +1,13 @@
 package com.cafeflow.client.net;
 
 import com.cafeflow.common.model.AuditLogEntry;
+import com.cafeflow.common.model.BankAccountConfig;
 import com.cafeflow.common.model.CafeStateSnapshot;
 import com.cafeflow.common.model.DashboardReport;
 import com.cafeflow.common.model.MenuItem;
 import com.cafeflow.common.model.NetworkMonitorSnapshot;
 import com.cafeflow.common.model.UserAccount;
+import com.cafeflow.common.model.Voucher;
 import com.cafeflow.common.protocol.NetworkConstants;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveMenuItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveUserRequest;
@@ -78,5 +80,13 @@ public class CafeRmiClient {
 
     public CafeStateSnapshot getFullSnapshot(String authToken) throws RemoteException {
         return getStub().getFullSnapshot(authToken);
+    }
+
+    public Voucher saveVoucher(String authToken, Voucher voucher) throws RemoteException {
+        return getStub().saveVoucher(authToken, voucher);
+    }
+
+    public BankAccountConfig saveBankConfig(String authToken, BankAccountConfig config) throws RemoteException {
+        return getStub().saveBankConfig(authToken, config);
     }
 }

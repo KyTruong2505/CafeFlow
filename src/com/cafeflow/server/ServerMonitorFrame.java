@@ -55,7 +55,16 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
     private final Runnable onShutdown;
 
     private final JLabel lblNetworkInfo = new JLabel();
-    private final JLabel lblMetrics = new JLabel();
+    private final JLabel kpiRevenue = new JLabel("0 đ");
+    private final JLabel kpiRevenueSub = new JLabel(" ");
+    private final JLabel kpiTables = new JLabel("0/12");
+    private final JLabel kpiTablesSub = new JLabel(" ");
+    private final JLabel kpiQr = new JLabel("0");
+    private final JLabel kpiQrSub = new JLabel(" ");
+    private final JLabel kpiDevices = new JLabel("0");
+    private final JLabel kpiDevicesSub = new JLabel(" ");
+    private final JLabel kpiWeb = new JLabel("0");
+    private final JLabel kpiWebSub = new JLabel(" ");
     private final JTextField txtBaseUrl = CafeTheme.createStyledInput("", 28);
     private final JPanel qrCardsGrid = new JPanel(new GridLayout(0, 4, 12, 12));
     private final DefaultTableModel clientsModel;
@@ -111,7 +120,7 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
 
         JPanel titleBox = new JPanel(new GridLayout(2, 1, 2, 2));
         titleBox.setOpaque(false);
-        JLabel title = new JLabel("CaféFlow Server");
+        JLabel title = new JLabel("CaféFlow Server  ·  Trung tâm điều phối");
         title.setFont(CafeTheme.FONT_TITLE);
         title.setForeground(Color.WHITE);
         lblNetworkInfo.setFont(CafeTheme.FONT_SMALL);
@@ -136,24 +145,28 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
         rightButtons.add(btnSpawnClient);
         rightButtons.add(btnSpawnCustomer);
 
-        header.add(titleBox, BorderLayout.CENTER);
+        JPanel brand = new JPanel(new BorderLayout(12, 0));
+        brand.setOpaque(false);
+        brand.add(new com.cafeflow.client.ui.MainAppFrame.BrandMark(), BorderLayout.WEST);
+        brand.add(titleBox, BorderLayout.CENTER);
+        header.add(brand, BorderLayout.CENTER);
         header.add(rightButtons, BorderLayout.EAST);
 
         // Body Wrapper
         JPanel body = new JPanel(new BorderLayout(0, 10));
         body.setOpaque(false);
-        CafeTheme.addPadding(body, 2, 16, 14, 16);
+        CafeTheme.addPadding(body, 12, 16, 14, 16);
 
-        JPanel metricsBar = CafeTheme.createCardPanel();
-        metricsBar.setLayout(new BorderLayout());
-        metricsBar.setBorder(BorderFactory.createEmptyBorder(9, 14, 9, 14));
-        lblMetrics.setFont(CafeTheme.FONT_SMALL_BOLD);
-        lblMetrics.setForeground(CafeTheme.TEXT_MUTED);
-        metricsBar.add(lblMetrics, BorderLayout.CENTER);
+        JPanel metricsBar = new JPanel(new GridLayout(1, 5, 10, 0));
+        metricsBar.setOpaque(false);
+        metricsBar.add(CafeTheme.kpiCard("DOANH THU HÔM NAY", kpiRevenue, kpiRevenueSub, CafeTheme.GREEN_FG));
+        metricsBar.add(CafeTheme.kpiCard("BÀN CÓ KHÁCH", kpiTables, kpiTablesSub, CafeTheme.ACCENT_CARAMEL));
+        metricsBar.add(CafeTheme.kpiCard("QR ĐANG KHÓA", kpiQr, kpiQrSub, CafeTheme.RED_FG));
+        metricsBar.add(CafeTheme.kpiCard("THIẾT BỊ TCP", kpiDevices, kpiDevicesSub, CafeTheme.BLUE_FG));
+        metricsBar.add(CafeTheme.kpiCard("TRUY CẬP WEB / QR", kpiWeb, kpiWebSub, CafeTheme.AMBER_FG));
 
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(CafeTheme.FONT_SECTION);
-        tabs.setBackground(CafeTheme.BG_CREAM);
+        CafeTheme.styleTabs(tabs, true);
 
         if (httpServer != null && store != null) {
             tabs.addTab("Mã QR 12 Bàn & Tên miền", buildQrManagementTab());
@@ -310,10 +323,10 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
         for (CafeTable t : tables) {
             String qrUrl = httpServer.buildTableQrUrl(t.getCode(), t.getQrToken());
 
-            JPanel card = new CafeTheme.RoundedPanel(12, Color.WHITE,
-                    t.isQrLocked() ? CafeTheme.RED_FG : CafeTheme.BORDER_WARM);
+            JPanel card = new CafeTheme.AccentCard(t.isQrLocked()
+                    ? CafeTheme.RED_FG : CafeTheme.tableForeground(t.getStatus()));
             card.setLayout(new BorderLayout(0, 8));
-            card.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+            card.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 12));
 
             JPanel top = new JPanel(new BorderLayout(4, 2));
             top.setOpaque(false);
@@ -333,7 +346,9 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
             JLabel subHint = new JLabel(
                     t.isQrLocked()
                             ? "Đang dùng: " + (t.getQrLockedDeviceHint() == null ? "Thiết bị khách" : t.getQrLockedDeviceHint())
-                            : "Sẵn sàng cho khách quét",
+                            : (t.getStatus() == com.cafeflow.common.model.TableStatus.AVAILABLE
+                                    ? "Sẵn sàng cho khách quét"
+                                    : "QR mở · " + t.getSeats() + " chỗ"),
                     SwingConstants.CENTER);
             subHint.setFont(CafeTheme.FONT_SMALL);
             subHint.setForeground(t.isQrLocked() ? CafeTheme.RED_FG : CafeTheme.TEXT_MUTED);
@@ -489,18 +504,39 @@ public class ServerMonitorFrame extends JFrame implements ServerEventListener {
 
         long httpReqs = httpServer != null ? httpServer.getTotalHttpRequests() : 0L;
         int lockedCount = 0;
+        int busyCount = 0;
+        int waitingPay = 0;
+        int totalTables = 0;
+        long revenueToday = 0;
+        int billsToday = 0;
         if (store != null) {
-            for (CafeTable t : store.getSnapshotInternal().getTables()) {
+            CafeStateSnapshot state = store.getSnapshotInternal();
+            for (CafeTable t : state.getTables()) {
+                totalTables++;
                 if (t.isQrLocked()) lockedCount++;
+                if (t.getStatus() != com.cafeflow.common.model.TableStatus.AVAILABLE) busyCount++;
+                if (t.getStatus() == com.cafeflow.common.model.TableStatus.WAITING_PAYMENT) waitingPay++;
+            }
+            java.time.LocalDate today = java.time.LocalDate.now();
+            for (com.cafeflow.common.model.Payment p : state.getPayments()) {
+                if (p.getStatus() == com.cafeflow.common.model.PaymentStatus.PAID
+                        && java.time.Instant.ofEpochMilli(p.getPaidAt())
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalDate().equals(today)) {
+                    revenueToday += p.getTotalAmount();
+                    billsToday++;
+                }
             }
         }
-        lblMetrics.setText(String.format(
-                "Bàn đang khóa QR: %d/12   ·   Lượt truy cập Web/QR: %d   ·   Thiết bị TCP: %d   ·   Yêu cầu TCP: %d   ·   Chống trùng đã chặn: %d",
-                lockedCount,
-                httpReqs,
-                snap.getConnectedClients().size(),
-                snap.getTotalTcpRequests(),
-                snap.getIdempotencyHits()));
+        kpiRevenue.setText(FormatUtil.formatVnd(revenueToday));
+        kpiRevenueSub.setText(billsToday + " hóa đơn đã thanh toán");
+        kpiTables.setText(busyCount + "/" + totalTables);
+        kpiTablesSub.setText(waitingPay > 0 ? waitingPay + " bàn chờ thanh toán" : "Không có bàn chờ thanh toán");
+        kpiQr.setText(String.valueOf(lockedCount));
+        kpiQrSub.setText("Mỗi bàn chỉ 1 điện thoại đặt món");
+        kpiDevices.setText(String.valueOf(snap.getConnectedClients().size()));
+        kpiDevicesSub.setText(snap.getTotalTcpRequests() + " yêu cầu · chặn trùng " + snap.getIdempotencyHits());
+        kpiWeb.setText(String.valueOf(httpReqs));
+        kpiWebSub.setText("HTTP thuần trên ServerSocket");
 
         clientsModel.setRowCount(0);
         for (ConnectedClientInfo c : snap.getConnectedClients()) {

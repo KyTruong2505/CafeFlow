@@ -1,6 +1,7 @@
 package com.cafeflow.server;
 
 import com.cafeflow.common.model.AuditLogEntry;
+import com.cafeflow.common.model.BankAccountConfig;
 import com.cafeflow.common.model.CafeDatabaseSnapshot;
 import com.cafeflow.common.model.CafeTable;
 import com.cafeflow.common.model.MenuCategory;
@@ -10,6 +11,7 @@ import com.cafeflow.common.model.MenuOptionGroup;
 import com.cafeflow.common.model.Role;
 import com.cafeflow.common.model.TableStatus;
 import com.cafeflow.common.model.UserAccount;
+import com.cafeflow.common.model.Voucher;
 import com.cafeflow.common.util.PasswordUtil;
 
 import java.util.ArrayList;
@@ -24,6 +26,19 @@ public final class SeedData {
 
     public static String newQrToken() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    }
+
+    public static List<Voucher> defaultVouchers() {
+        List<Voucher> list = new ArrayList<>();
+        list.add(new Voucher("GIAM10", "Ưu đãi thành viên 10%",
+                Voucher.DiscountType.PERCENT, 10, 30000L, 0L, true));
+        list.add(new Voucher("GIAM20K", "Giảm 20K cho hóa đơn từ 100K",
+                Voucher.DiscountType.FIXED, 20000L, 0L, 100000L, true));
+        list.add(new Voucher("SINHVIEN", "Ưu đãi học sinh – sinh viên 15%",
+                Voucher.DiscountType.PERCENT, 15, 25000L, 0L, true));
+        list.add(new Voucher("HAPPYHOUR", "Happy Hour 14h–16h giảm 20%",
+                Voucher.DiscountType.PERCENT, 20, 40000L, 50000L, false));
+        return list;
     }
 
     public static CafeDatabaseSnapshot createInitialDatabase() {
@@ -137,6 +152,7 @@ public final class SeedData {
                 new ArrayList<>(),
                 new ArrayList<>(),
                 new LinkedHashMap<>(),
-                new ArrayList<>(logs));
+                new ArrayList<>(logs))
+                .withPaymentSettings(defaultVouchers(), BankAccountConfig.defaultDemo());
     }
 }

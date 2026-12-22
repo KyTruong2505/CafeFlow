@@ -1,11 +1,13 @@
 package com.cafeflow.server;
 
 import com.cafeflow.common.model.AuditLogEntry;
+import com.cafeflow.common.model.BankAccountConfig;
 import com.cafeflow.common.model.CafeStateSnapshot;
 import com.cafeflow.common.model.DashboardReport;
 import com.cafeflow.common.model.MenuItem;
 import com.cafeflow.common.model.NetworkMonitorSnapshot;
 import com.cafeflow.common.model.UserAccount;
+import com.cafeflow.common.model.Voucher;
 import com.cafeflow.common.protocol.NetworkConstants;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveMenuItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveUserRequest;
@@ -153,6 +155,32 @@ public class CafeAdminRemoteImpl extends UnicastRemoteObject implements CafeAdmi
         callsHandled.incrementAndGet();
         try {
             return store.getSnapshot(authToken);
+        } catch (StoreException e) {
+            throw new RemoteException(e.getErrorCode() + ": " + e.getMessage());
+        }
+    }
+
+    @Override
+    public Voucher saveVoucher(String authToken, Voucher voucher) throws RemoteException {
+        callsHandled.incrementAndGet();
+        try {
+            Voucher saved = store.saveVoucher(authToken, voucher);
+            log("RMI", "saveVoucher(" + saved.getCode() + ")");
+            tcpServer.broadcastStateUpdate(PushEventType.MENU_UPDATED, "Cập nhật mã giảm giá " + saved.getCode());
+            return saved;
+        } catch (StoreException e) {
+            throw new RemoteException(e.getErrorCode() + ": " + e.getMessage());
+        }
+    }
+
+    @Override
+    public BankAccountConfig saveBankConfig(String authToken, BankAccountConfig config) throws RemoteException {
+        callsHandled.incrementAndGet();
+        try {
+            BankAccountConfig saved = store.saveBankConfig(authToken, config);
+            log("RMI", "saveBankConfig(" + saved.getBankShortName() + ")");
+            tcpServer.broadcastStateUpdate(PushEventType.MENU_UPDATED, "Cập nhật tài khoản nhận chuyển khoản");
+            return saved;
         } catch (StoreException e) {
             throw new RemoteException(e.getErrorCode() + ": " + e.getMessage());
         }

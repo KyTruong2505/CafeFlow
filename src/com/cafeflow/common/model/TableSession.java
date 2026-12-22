@@ -85,6 +85,17 @@ public class TableSession implements Serializable {
         this.orderIds.add(orderId);
     }
 
+    /** Chuyển cả phiên sang bàn khác (khách đổi chỗ). */
+    public void relocateTo(String newTableId, String newTableName) {
+        this.tableId = newTableId;
+        this.tableName = newTableName;
+    }
+
+    /** Gộp bàn: phiên nguồn không còn giữ đơn nào. */
+    public void clearOrderIds() {
+        this.orderIds.clear();
+    }
+
     public int nextRoundNumber() {
         return orderIds.size() + 1;
     }

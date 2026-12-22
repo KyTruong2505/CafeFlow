@@ -40,6 +40,7 @@ public final class TestRunner {
         TestRunner runner = new TestRunner();
         ModelAndUtilTest.runAll(runner);
         CafeStoreTest.runAll(runner);
+        FeatureTest.runAll(runner);
         PersistenceTest.runAll(runner);
         NetworkIntegrationTest.runAll(runner);
         UiSmokeTest.runAll(runner);

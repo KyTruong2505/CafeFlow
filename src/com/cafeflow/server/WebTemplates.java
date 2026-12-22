@@ -18,15 +18,16 @@ public final class WebTemplates {
 
     private static final String SHARED_BASE_CSS = """
             :root {
-              --bg: #F7F6F3;
+              --bg: #F6F3EE;
               --surface: #FFFFFF;
-              --surface-2: #EFECE6;
-              --border: #E5E1D8;
-              --ink: #1C1917;
-              --muted: #78716C;
-              --accent: #8C4A27;
-              --accent-hover: #733B1E;
-              --accent-soft: #F7EFEA;
+              --surface-2: #F0EBE4;
+              --border: #E7E1D7;
+              --ink: #211A16;
+              --muted: #7A7069;
+              --accent: #B06230;
+              --accent-hover: #934F24;
+              --accent-soft: #FAEEE4;
+              --qr-blue: #0A5EB0;
               --ok-fg: #166534; --ok-bg: #DCFCE7;
               --warn-fg: #B45309; --warn-bg: #FEF3C7;
               --info-fg: #1D4ED8; --info-bg: #DBEAFE;
@@ -36,7 +37,7 @@ public final class WebTemplates {
             html, body {
               margin: 0; padding: 0;
               background: var(--bg); color: var(--ink);
-              font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+              font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
               font-size: 15px; line-height: 1.45;
               -webkit-font-smoothing: antialiased;
             }
@@ -77,6 +78,24 @@ public final class WebTemplates {
               background: #1C1917; color: #FFF; padding: 10px 16px; border-radius: 10px;
               font-size: 13.5px; font-weight: 500; z-index: 200; max-width: 90vw;
               box-shadow: 0 8px 24px rgba(0,0,0,.18); display: none;
+            }
+            .vqr-card {
+              border: 1px solid #C9DCF2; border-radius: 16px; overflow: hidden; background: #FFF;
+            }
+            .vqr-head {
+              background: var(--qr-blue); color: #FFF; padding: 10px 14px;
+              display: flex; justify-content: space-between; align-items: center;
+              font-weight: 700; font-size: 13.5px; letter-spacing: .01em;
+            }
+            .vqr-body { padding: 14px; text-align: center; }
+            .vqr-body img { width: 220px; height: 220px; max-width: 100%; image-rendering: pixelated; }
+            .vqr-amount { font-size: 24px; font-weight: 800; color: var(--accent); margin: 6px 0 2px; }
+            .vqr-meta { font-size: 13px; color: var(--muted); line-height: 1.6; }
+            .vqr-meta strong { color: var(--ink); }
+            .copy-chip {
+              display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+              padding: 2px 8px; border-radius: 99px; background: var(--surface-2);
+              font-size: 11.5px; font-weight: 600; color: var(--ink);
             }
             """;
 
@@ -579,6 +598,9 @@ public final class WebTemplates {
                       }
 
                       const waitingPay = snapshot.table.status === 'WAITING_PAYMENT';
+                      const chosenMethod = localStorage.getItem('cf_pay_' + TABLE_CODE) || '';
+                      const bankOk = snapshot.bank && snapshot.bank.usable;
+                      const showVietQr = bankOk && snapshot.totalDue > 0 && (chosenMethod === 'Chuyển khoản' || showQrManually);
                       let html = callBanner + `
                         <div class="order-box">
                           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -586,12 +608,16 @@ public final class WebTemplates {
                             <span class="num" style="font-size:20px;font-weight:700;">${fmtVnd(snapshot.totalDue)}</span>
                           </div>
                           ${waitingPay
-                            ? `<div class="badge b-warn" style="width:100%;justify-content:center;padding:9px;">Đã báo thu ngân — Nhân viên đang tới hỗ trợ thanh toán</div>`
+                            ? `<div class="badge b-warn" style="width:100%;justify-content:center;padding:9px 12px;white-space:normal;text-align:center;line-height:1.4;">Đã báo thu ngân — Nhân viên đang tới hỗ trợ thanh toán</div>`
                             : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
                                  <button class="btn btn-primary" onclick="requestPay('Tiền mặt')">Thanh toán tiền mặt</button>
-                                 <button class="btn btn-secondary" onclick="requestPay('Chuyển khoản')">Chuyển khoản</button>
+                                 <button class="btn btn-secondary" onclick="requestPay('Chuyển khoản')">Chuyển khoản${bankOk ? ' · VietQR' : ''}</button>
                                </div>`}
-                        </div>`;
+                          ${waitingPay && bankOk && !showVietQr
+                            ? `<button class="btn btn-secondary" style="width:100%;margin-top:8px;" onclick="showQrManually=true;renderShell()">Hiện mã VietQR để chuyển khoản</button>`
+                            : ''}
+                        </div>
+                        ${showVietQr ? buildVietQrHtml() : ''}`;
 
                       orders.slice().reverse().forEach(o => {
                         html += `<div class="order-box">
@@ -615,6 +641,37 @@ public final class WebTemplates {
                         </div>`;
                       });
                       return html;
+                    }
+
+                    let showQrManually = false;
+                    function buildVietQrHtml() {
+                      const b = snapshot.bank;
+                      const info = snapshot.transferInfo || ('CAFEFLOW ' + TABLE_CODE);
+                      const src = '/api/vietqr.svg?amount=' + encodeURIComponent(snapshot.totalDue)
+                                + '&info=' + encodeURIComponent(info) + '&v=' + snapshot.stateVersion;
+                      return `<div class="vqr-card" style="margin-bottom:12px;">
+                          <div class="vqr-head"><span>VietQR · Chuyển khoản nhanh 24/7</span><span style="opacity:.8;font-weight:600;">NAPAS</span></div>
+                          <div class="vqr-body">
+                            <img src="${src}" alt="Mã VietQR">
+                            <div class="vqr-amount num">${fmtVnd(snapshot.totalDue)}</div>
+                            <div class="vqr-meta">
+                              <div><strong>${esc(b.bankName)}</strong> · <span class="num">${esc(b.accountNumber)}</span>
+                                <button class="copy-chip" onclick="copyText('${esc(b.accountNumber)}')">Sao chép</button></div>
+                              <div>${esc(b.accountName)}</div>
+                              <div>Nội dung: <strong>${esc(info)}</strong>
+                                <button class="copy-chip" onclick="copyText('${esc(info)}')">Sao chép</button></div>
+                            </div>
+                            <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
+                              Mở app ngân hàng → Quét QR. Số tiền & nội dung tự điền.<br>
+                              Mã giảm giá (nếu có) được thu ngân áp dụng khi xác nhận hóa đơn.
+                            </div>
+                          </div>
+                        </div>`;
+                    }
+                    function copyText(t) {
+                      if (navigator.clipboard) {
+                        navigator.clipboard.writeText(t).then(() => showToast('Đã sao chép: ' + t)).catch(() => showToast(t));
+                      } else { showToast(t); }
                     }
 
                     function switchTab(tab) { activeTab = tab; renderShell(); }
@@ -863,6 +920,7 @@ public final class WebTemplates {
                         });
                         if (res.ok) {
                           snapshot = res.snapshot;
+                          localStorage.setItem('cf_pay_' + TABLE_CODE, methodHint);
                           renderShell();
                           showToast('Đã báo nhân viên thanh toán (' + methodHint + ')');
                         } else {
@@ -937,9 +995,49 @@ public final class WebTemplates {
                       background: var(--surface); border: 1px solid var(--border);
                       border-radius: 13px; padding: 14px;
                     }
-                    .card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(140,74,39,.15); }
+                    .card.sel { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(176,98,48,.16); }
+                    .brand-mark {
+                      width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: #FFF;
+                      font-weight: 800; font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center;
+                    }
+                    .tcard { position: relative; overflow: hidden; padding-left: 17px; }
+                    .tcard::before {
+                      content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px;
+                      border-radius: 0 4px 4px 0; background: var(--stripe, var(--border));
+                    }
+                    .sec-title { font-weight: 700; font-size: 15.5px; }
+                    .sec-sub { font-size: 12.5px; color: var(--muted); }
+                    .kpi { position: relative; overflow: hidden; padding-left: 18px; }
+                    .kpi::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px; border-radius: 0 4px 4px 0; background: var(--k, var(--accent)); }
+                    .kpi .l { color: var(--muted); font-size: 11.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+                    .kpi .v { font-size: 21px; font-weight: 700; margin-top: 4px; }
+                    .kpi .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+                    .chart { display: flex; align-items: flex-end; gap: 4px; height: 180px; border-bottom: 1px solid var(--border); padding-top: 18px; }
+                    .chart .col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+                    .chart .bar { width: 100%; max-width: 38px; min-height: 2px; border-radius: 6px 6px 2px 2px; background: #E8CDB8; position: relative; }
+                    .chart .bar.peak { background: var(--accent); }
+                    .chart .bar .tip {
+                      position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+                      font-size: 10.5px; font-weight: 700; color: var(--ink); white-space: nowrap;
+                    }
+                    .chart-x { display: flex; gap: 4px; margin-top: 5px; }
+                    .chart-x span { flex: 1; min-width: 0; text-align: center; font-size: 11px; color: var(--muted); }
+                    .hbar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-top: 5px; }
+                    .hbar > i { display: block; height: 100%; border-radius: 99px; background: #E8CDB8; }
+                    .hbar.first > i { background: var(--accent); }
+                    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--surface-2); padding: 4px; border-radius: 11px; }
+                    .seg button { min-height: 38px; border-radius: 8px; font-weight: 600; font-size: 13.5px; color: var(--muted); }
+                    .seg button.on { background: var(--ink); color: #FFF; }
+                    .sum-row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 14px; }
+                    .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; max-height: 340px; overflow-y: auto; text-align: left; margin: 12px 0; }
+                    .pick { border: 1px solid var(--border); border-radius: 11px; padding: 10px 11px; background: var(--surface); text-align: left; }
+                    .pick.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px rgba(176,98,48,.18); }
+                    .pick:disabled { opacity: .38; cursor: not-allowed; }
+                    .vtable { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+                    .vtable th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+                    .vtable td { padding: 8px; border-bottom: 1px solid var(--surface-2); }
                     .split { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; align-items: start; }
-                    @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+                    @media (max-width: 860px) { .split { grid-template-columns: 1fr !important; } }
                     .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
                     .modal-bg {
                       position: fixed; inset: 0; background: rgba(28,25,23,.5);
@@ -954,7 +1052,7 @@ public final class WebTemplates {
                 </head>
                 <body>
                   <div id="posRoot"></div>
-                  <div class="modal-bg" id="qrModal" onclick="if(event.target===this)this.classList.remove('open')">
+                  <div class="modal-bg" id="qrModal" onclick="if(event.target===this)closeQrModal()">
                     <div class="modal-card" id="qrModalBody"></div>
                   </div>
                   <div class="toast" id="toast" style="bottom:24px;"></div>
@@ -1083,7 +1181,7 @@ public final class WebTemplates {
                       document.getElementById('posRoot').innerHTML = `
                         <div class="pos-head">
                           <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-                            <span style="font-weight:700;font-size:17px;">CaféFlow</span>
+                            <span style="display:inline-flex;align-items:center;gap:9px;"><span class="brand-mark">CF</span><span style="font-weight:700;font-size:17px;">CaféFlow POS</span></span>
                             <div class="nav-tabs">${tabsHtml}</div>
                           </div>
                           <div style="display:flex;align-items:center;gap:10px;">
@@ -1111,6 +1209,13 @@ public final class WebTemplates {
                       return `<span class="badge b-info">${esc(lbl)}</span>`;
                     }
 
+                    function tableColor(st) {
+                      if (st === 'AVAILABLE') return 'var(--ok-fg)';
+                      if (st === 'WAITING_PAYMENT') return 'var(--warn-fg)';
+                      if (st === 'CLEANING') return 'var(--err-fg)';
+                      return 'var(--info-fg)';
+                    }
+
                     function buildTablesTab() {
                       const sel = state.tables.find(t => t.id === selTableId) || state.tables[0];
                       selTableId = sel.id;
@@ -1128,10 +1233,10 @@ public final class WebTemplates {
                               ${state.tables.map(t => {
                                 const tDue = sessionTotal(t.currentSessionId);
                                 return `
-                                  <div class="card ${t.id===sel.id?'sel':''}" style="cursor:pointer;" onclick="selTableId='${t.id}';renderPos()">
+                                  <div class="card tcard ${t.id===sel.id?'sel':''}" style="cursor:pointer;--stripe:${tableColor(t.status)};" onclick="selTableId='${t.id}';renderPos()">
                                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                                       <strong>${esc(t.name)}</strong>
-                                      <span style="font-size:12px;color:var(--muted);">${esc(t.area)}</span>
+                                      <span style="font-size:12px;color:var(--muted);">${esc(t.area)} · ${t.seats} chỗ</span>
                                     </div>
                                     <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;">
                                       ${tableBadge(t.status, t.statusLabel)}
@@ -1157,6 +1262,7 @@ public final class WebTemplates {
                               <button class="btn btn-subtle" style="min-height:36px;font-size:13px;" onclick="unlockQr('${sel.id}',true)">Đổi mã QR mới</button>
                               ${sel.status === 'CLEANING' ? `<button class="btn btn-ok" style="min-height:36px;font-size:13px;" onclick="cleanTable('${sel.id}')">Xác nhận dọn xong</button>` : ''}
                               ${due > 0 && sel.status === 'SERVING' ? `<button class="btn btn-primary" style="min-height:36px;font-size:13px;" onclick="reqTablePay('${sel.id}')">Chuyển chờ thanh toán</button>` : ''}
+                              ${sel.currentSessionId && sel.status !== 'CLEANING' ? `<button class="btn btn-secondary" style="min-height:36px;font-size:13px;" onclick="openTransfer('${sel.id}')">Chuyển / Gộp bàn</button>` : ''}
                             </div>
 
                             <div style="border-top:1px solid var(--border);padding-top:12px;">
@@ -1218,6 +1324,33 @@ public final class WebTemplates {
                         </div>`;
                     }
 
+                    let payVoucher = '', payManual = 0, payNote = '', payMethod = 'CASH', payTendered = 0, paySessionKey = null;
+
+                    function voucherQuote(code, subtotal) {
+                      const v = (state.vouchers || []).find(x => x.code === code);
+                      if (!v) return { d: 0, msg: '' };
+                      if (!v.active) return { d: 0, msg: 'Mã ' + v.code + ' đã ngừng áp dụng', bad: true };
+                      if (subtotal < v.minSubtotal) return { d: 0, msg: 'Mã ' + v.code + ' chỉ áp dụng cho hóa đơn từ ' + fmtVnd(v.minSubtotal), bad: true };
+                      let d = v.type === 'PERCENT' ? Math.floor(subtotal * Math.min(100, Math.max(0, v.value)) / 100) : Math.max(0, v.value);
+                      if (v.type === 'PERCENT' && v.maxDiscount > 0) d = Math.min(d, v.maxDiscount);
+                      return { d: Math.min(d, subtotal), msg: v.name + ' · ' + v.description };
+                    }
+
+                    function payQuote(subtotal) {
+                      const vq = voucherQuote(payVoucher, subtotal);
+                      const manual = Math.max(0, Math.floor(Number(payManual) || 0));
+                      const discount = Math.min(subtotal, vq.d + manual);
+                      let warn = vq.bad ? vq.msg : '';
+                      if (manual > 0 && !payNote.trim()) warn = 'Giảm tay cần ghi chú lý do';
+                      return { discount, due: subtotal - discount, hint: vq.bad ? '' : vq.msg, warn };
+                    }
+
+                    function transferInfoFor(session) {
+                      const t = state.tables.find(x => x.id === session.tableId);
+                      const raw = 'CAFEFLOW ' + (t ? t.code : '') + ' ' + String(session.id || '').replace(/[^A-Za-z0-9]/g, '');
+                      return raw.toUpperCase().slice(0, 25).trim();
+                    }
+
                     function buildCashierTab() {
                       const payable = state.activeSessions.filter(s => sessionTotal(s.id) > 0 && (s.status === 'OPEN' || s.status === 'WAITING_PAYMENT'));
                       if (!payable.length) {
@@ -1225,18 +1358,24 @@ public final class WebTemplates {
                       }
                       const cur = payable.find(s => s.id === selSessionId) || payable[0];
                       selSessionId = cur.id;
-                      const total = sessionTotal(cur.id);
+                      if (paySessionKey !== cur.id) {
+                        paySessionKey = cur.id; payVoucher = ''; payManual = 0; payNote = ''; payMethod = 'CASH'; payTendered = 0;
+                      }
+                      const subtotal = sessionTotal(cur.id);
                       const orders = state.orders.filter(o => o.sessionId === cur.id);
+                      const bankOk = state.bank && state.bank.usable;
+                      const vouchers = (state.vouchers || []).filter(v => v.active);
 
                       return `
                         <div class="split">
                           <div style="display:flex;flex-direction:column;gap:10px;">
-                            <div style="font-weight:700;font-size:16px;">Bàn đang có hóa đơn (${payable.length})</div>
+                            <div><div class="sec-title">Bàn cần thanh toán (${payable.length})</div>
+                              <div class="sec-sub">Chọn bàn để áp mã giảm giá và thu tiền</div></div>
                             ${payable.map(s => `
-                              <div class="card ${s.id===cur.id?'sel':''}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;" onclick="selSessionId='${s.id}';renderPos()">
+                              <div class="card tcard ${s.id===cur.id?'sel':''}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;--stripe:${s.status==='WAITING_PAYMENT'?'var(--warn-fg)':'var(--info-fg)'};" onclick="selSessionId='${s.id}';renderPos()">
                                 <div>
                                   <div style="font-weight:700;">${esc(s.tableName)}</div>
-                                  <div style="font-size:12.5px;color:var(--muted);">${s.status==='WAITING_PAYMENT' ? 'Khách đang gọi thanh toán' : 'Đang phục vụ'}</div>
+                                  <div style="font-size:12.5px;color:var(--muted);">${s.status==='WAITING_PAYMENT' ? 'Khách đang gọi thanh toán' : 'Đang phục vụ'} · mở lúc ${new Date(s.openedAt).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}</div>
                                 </div>
                                 <strong class="num" style="font-size:16px;">${fmtVnd(sessionTotal(s.id))}</strong>
                               </div>
@@ -1244,8 +1383,11 @@ public final class WebTemplates {
                           </div>
 
                           <div class="card">
-                            <div style="font-size:18px;font-weight:700;margin-bottom:10px;">Thanh toán · ${esc(cur.tableName)}</div>
-                            <div style="margin-bottom:14px;max-height:240px;overflow-y:auto;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                              <div style="font-size:18px;font-weight:700;">Thanh toán · ${esc(cur.tableName)}</div>
+                              ${cur.status==='WAITING_PAYMENT' ? '<span class="badge b-warn">Chờ thanh toán</span>' : '<span class="badge b-info">Đang phục vụ</span>'}
+                            </div>
+                            <div style="margin-bottom:12px;max-height:220px;overflow-y:auto;">
                               ${orders.flatMap(o => o.items).filter(i => i.status !== 'CANCELLED').map(i => `
                                 <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--surface-2);font-size:14px;">
                                   <span>${i.quantity}x ${esc(i.menuItemName)}</span>
@@ -1253,26 +1395,170 @@ public final class WebTemplates {
                                 </div>
                               `).join('')}
                             </div>
-                            <div style="display:flex;justify-content:space-between;font-size:18px;font-weight:700;margin-bottom:14px;">
-                              <span>Tổng thanh toán</span>
-                              <span class="num">${fmtVnd(total)}</span>
+
+                            <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:8px;margin-bottom:6px;">
+                              <select class="input" onchange="payVoucher=this.value;renderPos()">
+                                <option value="">Không dùng mã giảm giá</option>
+                                ${vouchers.map(v => `<option value="${esc(v.code)}" ${v.code===payVoucher?'selected':''}>${esc(v.code)} — ${esc(v.description)}</option>`).join('')}
+                              </select>
+                              <input class="input num" id="payManualInp" inputmode="numeric" placeholder="Giảm tay (đ)" value="${payManual || ''}" oninput="payManual=this.value.replace(/[^0-9]/g,'');refreshPaySummary(${subtotal})">
                             </div>
-                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                              <button class="btn btn-primary" onclick="paySession('${cur.id}','CASH',${total})">Thu tiền mặt</button>
-                              <button class="btn btn-ok" onclick="paySession('${cur.id}','BANK_TRANSFER',${total})">Đã nhận chuyển khoản</button>
+                            <input class="input" id="payNoteInp" placeholder="Ghi chú (bắt buộc khi giảm tay)" value="${esc(payNote)}" oninput="payNote=this.value;refreshPaySummary(${subtotal})" style="margin-bottom:10px;">
+
+                            <div id="paySummary" style="background:var(--surface-2);border-radius:12px;padding:10px 14px;margin-bottom:12px;">${paySummaryHtml(subtotal)}</div>
+
+                            <div class="seg" style="margin-bottom:10px;">
+                              <button class="${payMethod==='CASH'?'on':''}" onclick="payMethod='CASH';renderPos()">Tiền mặt</button>
+                              <button class="${payMethod==='BANK_TRANSFER'?'on':''}" onclick="payMethod='BANK_TRANSFER';renderPos()">Chuyển khoản${bankOk ? ' · VietQR' : ''}</button>
                             </div>
+                            ${payMethod === 'CASH' ? `
+                              <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin-bottom:10px;">
+                                <input class="input num" id="payTenderInp" inputmode="numeric" placeholder="Khách đưa (để trống = vừa đủ)" value="${payTendered || ''}" oninput="payTendered=this.value.replace(/[^0-9]/g,'');refreshPaySummary(${subtotal})">
+                                <div style="display:flex;gap:6px;">
+                                  ${[50000,100000,200000,500000].map(v => `<button class="btn btn-subtle" style="min-height:40px;padding:0 10px;font-size:12.5px;" onclick="payTendered=${v};renderPos()">${v/1000}k</button>`).join('')}
+                                </div>
+                              </div>
+                              <button class="btn btn-primary" style="width:100%;" onclick="submitPay('${cur.id}',${subtotal})">Thu tiền mặt & đóng bàn</button>
+                            ` : `
+                              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                                ${bankOk ? `<button class="btn btn-secondary" onclick="showVietQr('${cur.id}',${subtotal})">Hiện mã VietQR</button>` : `<div class="sec-sub" style="align-self:center;">Chưa cấu hình tài khoản nhận tiền</div>`}
+                                <button class="btn btn-ok" onclick="submitPay('${cur.id}',${subtotal})">Đã nhận chuyển khoản</button>
+                              </div>
+                            `}
                           </div>
                         </div>`;
                     }
 
+                    function paySummaryHtml(subtotal) {
+                      const q = payQuote(subtotal);
+                      const tender = Number(payTendered) || 0;
+                      const change = payMethod === 'CASH' && tender > 0 ? tender - q.due : null;
+                      return `
+                        <div class="sum-row"><span style="color:var(--muted);">Tạm tính</span><span class="num">${fmtVnd(subtotal)}</span></div>
+                        <div class="sum-row"><span style="color:var(--muted);">Giảm giá</span><span class="num" style="color:var(--ok-fg);font-weight:600;">${q.discount > 0 ? '-' + fmtVnd(q.discount) : '0 đ'}</span></div>
+                        <div class="sum-row" style="font-size:18px;font-weight:700;padding-top:6px;"><span>Khách cần trả</span><span class="num" style="color:var(--accent);">${fmtVnd(q.due)}</span></div>
+                        ${change !== null ? `<div class="sum-row"><span style="color:var(--muted);">${change >= 0 ? 'Tiền thối lại' : 'Khách còn thiếu'}</span><span class="num" style="font-weight:700;color:${change >= 0 ? 'var(--ok-fg)' : 'var(--err-fg)'};">${fmtVnd(Math.abs(change))}</span></div>` : ''}
+                        ${q.warn ? `<div style="font-size:12.5px;color:var(--err-fg);margin-top:4px;">${esc(q.warn)}</div>` : (q.hint ? `<div style="font-size:12.5px;color:var(--ok-fg);margin-top:4px;">${esc(q.hint)}</div>` : '')}`;
+                    }
+                    function refreshPaySummary(subtotal) {
+                      const el = document.getElementById('paySummary');
+                      if (el) el.innerHTML = paySummaryHtml(subtotal);
+                    }
+
+                    function submitPay(sessionId, subtotal) {
+                      const q = payQuote(subtotal);
+                      if (q.warn) { showToast(q.warn); return; }
+                      const tender = payMethod === 'CASH' ? (Number(payTendered) || q.due) : q.due;
+                      if (payMethod === 'CASH' && tender < q.due) { showToast('Khách đưa chưa đủ tiền'); return; }
+                      act('/api/staff/process-payment', {
+                        sessionId, method: payMethod, amountTendered: tender, closeTableImmediately: true,
+                        note: payNote, voucherCode: payVoucher, manualDiscount: Math.max(0, Math.floor(Number(payManual) || 0))
+                      }, payMethod === 'CASH' && tender > q.due
+                          ? 'Đã thu ' + fmtVnd(q.due) + ' · thối lại ' + fmtVnd(tender - q.due)
+                          : 'Đã thanh toán ' + fmtVnd(q.due) + ' & mở khóa bàn');
+                      closeQrModal();
+                    }
+
+                    function showVietQr(sessionId, subtotal) {
+                      const s = state.activeSessions.find(x => x.id === sessionId);
+                      const q = payQuote(subtotal);
+                      if (q.warn) { showToast(q.warn); return; }
+                      const b = state.bank;
+                      const info = transferInfoFor(s);
+                      const src = '/api/vietqr.svg?amount=' + q.due + '&info=' + encodeURIComponent(info);
+                      document.getElementById('qrModalBody').innerHTML = `
+                        <div class="vqr-card" style="margin-bottom:12px;text-align:center;">
+                          <div class="vqr-head"><span>VietQR · ${esc(s.tableName)}</span><span style="opacity:.8;">NAPAS 247</span></div>
+                          <div class="vqr-body">
+                            <img src="${src}" alt="VietQR">
+                            <div class="vqr-amount num">${fmtVnd(q.due)}</div>
+                            <div class="vqr-meta">
+                              <div><strong>${esc(b.bankName)}</strong> · <span class="num">${esc(b.accountNumber)}</span></div>
+                              <div>${esc(b.accountName)}</div>
+                              <div>Nội dung: <strong>${esc(info)}</strong></div>
+                            </div>
+                          </div>
+                        </div>
+                        <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
+                          <button class="btn btn-secondary" onclick="closeQrModal()">Đóng</button>
+                          <button class="btn btn-ok" onclick="submitPay('${sessionId}',${subtotal})">Đã nhận tiền</button>
+                        </div>`;
+                      document.getElementById('qrModal').classList.add('open');
+                    }
+
+                    function barChart(values, labels, opts) {
+                      const max = Math.max(1, ...values);
+                      let peak = -1, pv = 0;
+                      values.forEach((v, i) => { if (v > pv) { pv = v; peak = i; } });
+                      const short = n => n >= 1000000 ? (n / 1000000).toFixed(1).replace('.0', '').replace('.', ',') + 'tr' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
+                      return `
+                        <div class="chart">
+                          ${values.map((v, i) => `
+                            <div class="col" title="${esc(labels[i])}: ${fmtVnd(v)}">
+                              <div class="bar ${i===peak?'peak':''}" style="height:${Math.max(1, Math.round(v / max * 100))}%;">
+                                ${(i===peak || (opts && opts.allTips && v > 0)) ? `<span class="tip">${short(v)}</span>` : ''}
+                              </div>
+                            </div>`).join('')}
+                        </div>
+                        <div class="chart-x">${labels.map((l, i) => `<span>${(opts && opts.every && i % opts.every !== 0) ? '' : esc(l)}</span>`).join('')}</div>`;
+                    }
+
                     function buildManagerTab() {
                       const rep = state.report || {};
+                      const week = state.week || { days: [] };
+                      const hourly = (rep.hourlyRevenue || []).slice(6, 24);
+                      const hourLabels = hourly.map((_, i) => (i + 6) + 'h');
+                      const days = week.days || [];
+                      const top = (rep.topSellingItems || []).slice(0, 6);
+                      const topMax = Math.max(1, ...top.map(t => t.totalQuantity));
+                      const cash = rep.cashRevenue || 0, bank = rep.bankTransferRevenue || 0;
+                      const cashPct = cash + bank > 0 ? Math.round(cash * 100 / (cash + bank)) : 0;
                       return `
                         <div class="kpi-row">
-                          <div class="card"><div style="color:var(--muted);font-size:13px;">Doanh thu thực thu hôm nay</div><div class="num" style="font-size:22px;font-weight:700;margin-top:4px;">${fmtVnd(rep.totalRevenue || 0)}</div></div>
-                          <div class="card"><div style="color:var(--muted);font-size:13px;">Số hóa đơn đã thanh toán</div><div class="num" style="font-size:22px;font-weight:700;margin-top:4px;">${rep.paidBillsCount || 0} đơn</div></div>
-                          <div class="card"><div style="color:var(--muted);font-size:13px;">Tiền mặt / Chuyển khoản</div><div class="num" style="font-size:15px;font-weight:700;margin-top:8px;">${fmtVnd(rep.cashRevenue || 0)} / ${fmtVnd(rep.bankTransferRevenue || 0)}</div></div>
+                          <div class="card kpi" style="--k:var(--ok-fg);"><div class="l">Doanh thu hôm nay</div><div class="v num">${fmtVnd(rep.totalRevenue || 0)}</div><div class="s">7 ngày: ${fmtVnd(week.totalRevenue || 0)}</div></div>
+                          <div class="card kpi" style="--k:var(--info-fg);"><div class="l">Hóa đơn đã thanh toán</div><div class="v num">${rep.paidBillsCount || 0}</div><div class="s">${rep.activeServingTablesCount || 0} bàn đang phục vụ</div></div>
+                          <div class="card kpi" style="--k:var(--accent);"><div class="l">Giá trị TB / hóa đơn</div><div class="v num">${fmtVnd(rep.averageBill || 0)}</div><div class="s">Thực thu / số hóa đơn</div></div>
+                          <div class="card kpi" style="--k:var(--warn-fg);"><div class="l">Đã giảm giá</div><div class="v num">${fmtVnd(rep.discountTotal || 0)}</div><div class="s">Voucher + giảm tay</div></div>
+                          <div class="card kpi" style="--k:var(--qr-blue);"><div class="l">Tiền mặt / Chuyển khoản</div><div class="v num" style="font-size:17px;padding-top:4px;">${cashPct}% / ${cash + bank > 0 ? 100 - cashPct : 0}%</div><div class="s num">${fmtVnd(cash)} · ${fmtVnd(bank)}</div></div>
                         </div>
+
+                        <div class="split" style="grid-template-columns:1.3fr 1fr;margin-bottom:16px;">
+                          <div class="card">
+                            <div class="sec-title">Doanh thu hôm nay theo giờ</div>
+                            <div class="sec-sub">Cột đậm là giờ cao điểm · rê chuột để xem số tiền</div>
+                            ${barChart(hourly, hourLabels, { every: 2 })}
+                          </div>
+                          <div class="card">
+                            <div class="sec-title">7 ngày gần nhất</div>
+                            <div class="sec-sub">${week.paidBillsCount || 0} hóa đơn · ${fmtVnd(week.totalRevenue || 0)}</div>
+                            ${barChart(days.map(d => d.revenue), days.map(d => d.date.slice(8, 10) + '/' + d.date.slice(5, 7)), { allTips: true })}
+                          </div>
+                        </div>
+
+                        <div class="split" style="grid-template-columns:1fr 1.3fr;margin-bottom:16px;">
+                          <div class="card">
+                            <div class="sec-title" style="margin-bottom:8px;">Top món bán chạy hôm nay</div>
+                            ${!top.length ? '<div class="sec-sub">Chưa có hóa đơn nào hôm nay.</div>' : top.map((t, i) => `
+                              <div style="margin-bottom:10px;">
+                                <div style="display:flex;justify-content:space-between;font-size:13.5px;"><span style="font-weight:600;">${i + 1}. ${esc(t.menuItemName)}</span><span class="num" style="color:var(--muted);">${t.totalQuantity} ly · ${fmtVnd(t.totalRevenue)}</span></div>
+                                <div class="hbar ${i===0?'first':''}"><i style="width:${Math.round(t.totalQuantity * 100 / topMax)}%;"></i></div>
+                              </div>`).join('')}
+                          </div>
+                          <div class="card">
+                            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                              <div class="sec-title">Mã giảm giá</div>
+                              <span class="sec-sub">Tạo / sửa mã trong App quản lý (RMI)</span>
+                            </div>
+                            <table class="vtable">
+                              <tr><th>Mã</th><th>Ưu đãi</th><th>Trạng thái</th></tr>
+                              ${(state.vouchers || []).map(v => `
+                                <tr><td style="font-weight:700;">${esc(v.code)}</td><td>${esc(v.description)}</td>
+                                <td>${v.active ? '<span class="badge b-ok">Đang áp dụng</span>' : '<span class="badge b-neutral">Tạm dừng</span>'}</td></tr>`).join('')}
+                            </table>
+                            ${state.bank ? `<div class="sec-sub" style="margin-top:10px;">VietQR: <strong style="color:var(--ink);">${esc(state.bank.bankName)} · ${esc(state.bank.accountNumber)}</strong> · ${state.bank.usable ? 'đang bật' : 'đang tắt'}</div>` : ''}
+                          </div>
+                        </div>
+
                         <div class="card">
                           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
                             <strong style="font-size:16px;">Quản lý nhanh trạng thái Còn món / Hết món</strong>
@@ -1293,6 +1579,56 @@ public final class WebTemplates {
                         </div>`;
                     }
 
+                    let transferFrom = null, transferTo = null;
+                    function openTransfer(fromId) {
+                      transferFrom = fromId; transferTo = null;
+                      renderTransferModal();
+                      document.getElementById('qrModal').classList.add('open');
+                    }
+                    function renderTransferModal() {
+                      const src = state.tables.find(t => t.id === transferFrom);
+                      if (!src) return;
+                      const dst = state.tables.find(t => t.id === transferTo);
+                      const merging = dst && dst.currentSessionId;
+                      const label = !dst ? 'Chọn bàn đích'
+                        : merging ? `Gộp ${esc(src.name)} vào ${esc(dst.name)}` : `Chuyển sang ${esc(dst.name)}`;
+                      document.getElementById('qrModalBody').style.maxWidth = '560px';
+                      document.getElementById('qrModalBody').innerHTML = `
+                        <div style="text-align:left;">
+                          <div style="font-size:18px;font-weight:700;">Chuyển / Gộp ${esc(src.name)}</div>
+                          <div class="sec-sub">Bàn trống: chuyển nguyên phiên sang. Bàn đang có khách: gộp các lượt gọi vào chung một hóa đơn.</div>
+                          <div class="pick-grid">
+                            ${state.tables.filter(t => t.id !== src.id).map(t => {
+                              const blocked = t.status === 'CLEANING';
+                              const d = sessionTotal(t.currentSessionId);
+                              return `<button class="pick ${t.id===transferTo?'on':''}" ${blocked?'disabled':''} onclick="transferTo='${t.id}';renderTransferModal()">
+                                <div style="font-weight:700;font-size:14px;">${esc(t.name)}</div>
+                                <div style="margin:4px 0;">${tableBadge(t.status, t.statusLabel)}</div>
+                                <div class="num" style="font-size:12.5px;color:var(--muted);">${t.currentSessionId ? fmtVnd(d) : esc(t.area) + ' · ' + t.seats + ' chỗ'}</div>
+                              </button>`;
+                            }).join('')}
+                          </div>
+                          <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;">
+                            <button class="btn btn-secondary" onclick="closeQrModal()">Hủy</button>
+                            <button class="btn btn-primary" ${dst?'':'disabled'} onclick="doTransfer()">${label}</button>
+                          </div>
+                        </div>`;
+                    }
+                    async function doTransfer() {
+                      if (!transferFrom || !transferTo) return;
+                      const r = await sapi('POST', '/api/staff/transfer-table', { requestId: uid(), fromTableId: transferFrom, toTableId: transferTo });
+                      if (!r.ok) { showToast(r.message || 'Không chuyển được bàn'); return; }
+                      state = r.snapshot;
+                      selTableId = transferTo;
+                      closeQrModal();
+                      renderPos();
+                      showToast(r.message || 'Đã chuyển bàn');
+                    }
+                    function closeQrModal() {
+                      document.getElementById('qrModal').classList.remove('open');
+                      document.getElementById('qrModalBody').style.maxWidth = '';
+                    }
+
                     function showTableQr(tableId) {
                       const t = state.tables.find(x => x.id === tableId);
                       if (!t) return;
@@ -1302,7 +1638,7 @@ public final class WebTemplates {
                         <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">${t.qrLocked ? 'Đang khóa cho: ' + esc(t.qrLockedDeviceHint) : 'Sẵn sàng cho khách quét'}</div>
                         <img src="/api/qr.svg?text=${encodeURIComponent(url)}" style="width:210px;height:210px;display:block;margin:0 auto 10px;" alt="QR">
                         <a href="${esc(url)}" target="_blank" style="display:block;font-size:12px;color:var(--accent);word-break:break-all;margin-bottom:14px;">${esc(url)}</a>
-                        <button class="btn btn-secondary" style="width:100%;" onclick="document.getElementById('qrModal').classList.remove('open')">Đóng</button>`;
+                        <button class="btn btn-secondary" style="width:100%;" onclick="closeQrModal()">Đóng</button>`;
                       document.getElementById('qrModal').classList.add('open');
                     }
 
@@ -1311,7 +1647,7 @@ public final class WebTemplates {
                       if (!r.ok) { showToast(r.message || 'Thao tác không thành công'); return; }
                       state = r.snapshot;
                       renderPos();
-                      if (msg) showToast(msg);
+                      if (r.message || msg) showToast(r.message || msg);
                     }
 
                     function unlockQr(tableId, rotateToken) { act('/api/staff/unlock-qr', { tableId, rotateToken }, rotateToken ? 'Đã đổi mã QR mới cho bàn' : 'Đã mở khóa QR bàn'); }
@@ -1319,9 +1655,6 @@ public final class WebTemplates {
                     function reqTablePay(tableId) { act('/api/staff/request-payment', { tableId }, 'Đã chuyển sang chờ thanh toán'); }
                     function updItem(orderId, orderItemId, targetStatus) { act('/api/staff/item-status', { orderId, orderItemId, targetStatus }, 'Đã cập nhật trạng thái món'); }
                     function resolveCall(callId) { act('/api/staff/resolve-call', { callId }, 'Đã đánh dấu hỗ trợ xong'); }
-                    function paySession(sessionId, method, amountTendered) {
-                      act('/api/staff/process-payment', { sessionId, method, amountTendered, closeTableImmediately: true, note: '' }, 'Đã ghi nhận thanh toán & mở khóa bàn');
-                    }
                     function toggleMenu(menuItemId, available) { act('/api/staff/toggle-menu', { menuItemId, available }, 'Đã cập nhật thực đơn'); }
 
                     function startPoll() {
@@ -1332,7 +1665,10 @@ public final class WebTemplates {
                           const r = await sapi('GET', '/api/staff/state');
                           if (r.ok && (!state || r.snapshot.stateVersion !== state.stateVersion)) {
                             state = r.snapshot;
-                            renderPos();
+                            const ae = document.activeElement;
+                            const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA');
+                            const modalOpen = document.getElementById('qrModal').classList.contains('open');
+                            if (!typing && !modalOpen) renderPos();
                           }
                         } catch (e) {}
                       }, 2500);

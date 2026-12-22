@@ -166,6 +166,10 @@ public final class ProtocolPayloads {
         public final long amountTendered;
         public final boolean closeTableImmediately;
         public final String note;
+        /** Mã giảm giá khách đưa (có thể rỗng). */
+        public final String voucherCode;
+        /** Giảm giá thủ công theo số tiền (VNĐ), bắt buộc kèm ghi chú lý do. */
+        public final long manualDiscount;
 
         public ProcessPaymentRequest(
                 String sessionId,
@@ -173,11 +177,36 @@ public final class ProtocolPayloads {
                 long amountTendered,
                 boolean closeTableImmediately,
                 String note) {
+            this(sessionId, method, amountTendered, closeTableImmediately, note, null, 0L);
+        }
+
+        public ProcessPaymentRequest(
+                String sessionId,
+                PaymentMethod method,
+                long amountTendered,
+                boolean closeTableImmediately,
+                String note,
+                String voucherCode,
+                long manualDiscount) {
             this.sessionId = sessionId;
             this.method = method;
             this.amountTendered = amountTendered;
             this.closeTableImmediately = closeTableImmediately;
             this.note = note == null ? "" : note;
+            this.voucherCode = voucherCode == null ? "" : voucherCode.trim();
+            this.manualDiscount = Math.max(0L, manualDiscount);
+        }
+    }
+
+    /** Chuyển khách sang bàn trống, hoặc gộp vào bàn đang phục vụ. */
+    public static class TransferTableRequest implements Serializable {
+        private static final long serialVersionUID = 1L;
+        public final String fromTableId;
+        public final String toTableId;
+
+        public TransferTableRequest(String fromTableId, String toTableId) {
+            this.fromTableId = fromTableId;
+            this.toTableId = toTableId;
         }
     }
 

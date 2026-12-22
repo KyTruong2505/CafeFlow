@@ -1,11 +1,13 @@
 package com.cafeflow.common.rmi;
 
 import com.cafeflow.common.model.AuditLogEntry;
+import com.cafeflow.common.model.BankAccountConfig;
 import com.cafeflow.common.model.CafeStateSnapshot;
 import com.cafeflow.common.model.DashboardReport;
 import com.cafeflow.common.model.MenuItem;
 import com.cafeflow.common.model.NetworkMonitorSnapshot;
 import com.cafeflow.common.model.UserAccount;
+import com.cafeflow.common.model.Voucher;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveMenuItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveUserRequest;
 
@@ -33,4 +35,8 @@ public interface CafeAdminRemote extends Remote {
     UserAccount saveUser(String authToken, SaveUserRequest request) throws RemoteException;
 
     CafeStateSnapshot getFullSnapshot(String authToken) throws RemoteException;
+
+    Voucher saveVoucher(String authToken, Voucher voucher) throws RemoteException;
+
+    BankAccountConfig saveBankConfig(String authToken, BankAccountConfig config) throws RemoteException;
 }
