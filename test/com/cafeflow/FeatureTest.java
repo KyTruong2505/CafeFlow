@@ -46,6 +46,7 @@ public final class FeatureTest {
         runner.run("Transfer table moves the whole session to an empty table and keeps the bill payable", FeatureTest::testTransferToEmptyTable);
         runner.run("Merge table combines both bills, continues round numbers and frees the source table", FeatureTest::testMergeTables);
         runner.run("Transfer / merge rejects empty source, same table, cleaning target and unauthorized roles", FeatureTest::testTransferValidation);
+        runner.run("Transfer table relocates unresolved service calls to the target table", FeatureTest::testTransferMovesUnresolvedServiceCalls);
         runner.run("Vouchers and manual discounts are validated, capped and recorded on the payment", FeatureTest::testVoucherAndManualDiscount);
         runner.run("Manager saves vouchers and bank account; both persist across restarts", FeatureTest::testSaveVoucherBankAndPersistence);
         runner.run("Dashboard report exposes daily/hourly trends, discount totals and top items sorted desc", FeatureTest::testReportTrendsAndTopItems);
@@ -169,6 +170,23 @@ public final class FeatureTest {
         store.transferTable(cashier, "V-6", new TransferTableRequest("T01", "T06"));
         TestAssert.assertEquals(o.getSessionId(), table(store.getSnapshot(cashier), "T06").getCurrentSessionId(),
                 "Cashier is allowed to transfer");
+    }
+
+    private static void testTransferMovesUnresolvedServiceCalls() throws Exception {
+        CafeStore store = newTempStore();
+        String waiter = store.login("phucvu", "123456").authToken;
+        CafeTable t01 = table(store.getSnapshot(waiter), "T01");
+        MenuItem item = store.getSnapshot(waiter).getMenuItems().get(0);
+        order(store, waiter, "T01", item, 1, "SC-O1");
+        var join = store.joinTableViaQr(t01.getCode(), t01.getQrToken(), "dev-sc-1", "iPhone");
+        store.customerCallStaff(join.guestToken, "SC-C1", "Xin thêm đá");
+
+        store.transferTable(waiter, "SC-TR", new TransferTableRequest("T01", "T08"));
+        CafeStateSnapshot snap = store.getSnapshot(waiter);
+        TestAssert.assertEquals(1L, snap.getActiveServiceCalls().size(), "Unresolved service call kept");
+        TestAssert.assertEquals("T08", snap.getActiveServiceCalls().get(0).getTableId(), "Service call moved to target tableId");
+        TestAssert.assertEquals("B08", snap.getActiveServiceCalls().get(0).getTableCode(), "Service call moved to target tableCode");
+        TestAssert.assertEquals("Bàn 08", snap.getActiveServiceCalls().get(0).getTableName(), "Service call moved to target tableName");
     }
 
     private static void testVoucherAndManualDiscount() throws Exception {

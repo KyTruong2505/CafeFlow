@@ -1,5 +1,6 @@
-param([switch]$IncludeTests = $true)
+param([switch]$IncludeTests = $true, [switch]$NoTests)
 $ErrorActionPreference = "Stop"
+if ($NoTests) { $IncludeTests = $false }
 
 $Root = Split-Path -Parent $PSScriptRoot
 Push-Location $Root

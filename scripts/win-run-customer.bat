@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 pushd "%~dp0.."
-powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\build.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\win-build.ps1" -NoTests
 if errorlevel 1 (
     popd
     exit /b 1

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-& (Join-Path $PSScriptRoot "build.ps1") -IncludeTests:$false
+& (Join-Path $PSScriptRoot "win-build.ps1") -IncludeTests:$false
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }

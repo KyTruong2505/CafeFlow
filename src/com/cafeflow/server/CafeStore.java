@@ -1334,6 +1334,22 @@ public class CafeStore {
                     + " (" + movedOrders.size() + " lượt gọi, tổng mới " + FormatUtil.formatVnd(computeSessionTotal(tgtSession)) + ")";
         }
 
+        for (int i = 0; i < serviceCalls.size(); i++) {
+            ServiceCall call = serviceCalls.get(i);
+            if (!call.isResolved() && source.getId().equals(call.getTableId())) {
+                serviceCalls.set(i, new ServiceCall(
+                        call.getId(),
+                        target.getId(),
+                        target.getCode(),
+                        target.getName(),
+                        call.getReason(),
+                        call.getCreatedAt(),
+                        false,
+                        null,
+                        0L));
+            }
+        }
+
         source.setStatus(TableStatus.AVAILABLE);
         source.setCurrentSessionId(null);
         releaseTableQrLockInternal(source);
