@@ -1,5 +1,6 @@
 package com.cafeflow.server;
 
+import com.cafeflow.common.model.BankAccountConfig;
 import com.cafeflow.common.model.CafeStateSnapshot;
 import com.cafeflow.common.model.CafeTable;
 import com.cafeflow.common.model.CustomerTableSnapshot;
@@ -15,6 +16,8 @@ import com.cafeflow.common.model.SelectedOption;
 import com.cafeflow.common.model.ServiceCall;
 import com.cafeflow.common.model.TableSession;
 import com.cafeflow.common.model.UserAccount;
+import com.cafeflow.common.model.Voucher;
+import com.cafeflow.common.util.VietQrUtil;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -171,6 +174,35 @@ public final class WebJsonMapper {
         m.put("status", p.getStatus().name());
         m.put("cashierName", p.getCashierName());
         m.put("paidAt", p.getPaidAt());
+        m.put("subtotalAmount", p.getSubtotalAmount());
+        m.put("discountAmount", p.getDiscountAmount());
+        m.put("voucherCode", p.getVoucherCode());
+        m.put("discountLabel", p.getDiscountLabel());
+        return m;
+    }
+
+    public static Map<String, Object> toVoucherMap(Voucher v) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("code", v.getCode());
+        m.put("name", v.getName());
+        m.put("type", v.getType().name());
+        m.put("value", v.getValue());
+        m.put("maxDiscount", v.getMaxDiscount());
+        m.put("minSubtotal", v.getMinSubtotal());
+        m.put("active", v.isActive());
+        m.put("description", v.describe());
+        return m;
+    }
+
+    /** Chỉ lộ thông tin công khai của tài khoản nhận tiền (không có gì bí mật). */
+    public static Map<String, Object> toBankMap(BankAccountConfig b) {
+        if (b == null) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("bankBin", b.getBankBin());
+        m.put("bankName", b.getBankShortName());
+        m.put("accountNumber", b.getAccountNumber());
+        m.put("accountName", b.getAccountName());
+        m.put("usable", b.isUsable());
         return m;
     }
 
@@ -187,7 +219,16 @@ public final class WebJsonMapper {
     }
 
     public static Map<String, Object> toCustomerSnapshotMap(CustomerTableSnapshot snap) {
+        return toCustomerSnapshotMap(null, snap);
+    }
+
+    public static Map<String, Object> toCustomerSnapshotMap(BankAccountConfig bank, CustomerTableSnapshot snap) {
         Map<String, Object> m = new LinkedHashMap<>();
+        if (bank != null && bank.isUsable()) {
+            m.put("bank", toBankMap(bank));
+            String ses = snap.getActiveSession() == null ? "" : snap.getActiveSession().getId();
+            m.put("transferInfo", VietQrUtil.suggestPurpose(snap.getTable().getCode(), ses));
+        }
         m.put("stateVersion", snap.getStateVersion());
         m.put("table", toTableMap(snap.getTable(), false, null));
         m.put("activeSession", toSessionMap(snap.getActiveSession()));
@@ -215,7 +256,19 @@ public final class WebJsonMapper {
             CafeStateSnapshot snap,
             String publicBaseUrl,
             DashboardReport report) {
+        return toStaffSnapshotMap(snap, publicBaseUrl, report, null);
+    }
+
+    public static Map<String, Object> toStaffSnapshotMap(
+            CafeStateSnapshot snap,
+            String publicBaseUrl,
+            DashboardReport report,
+            DashboardReport weekReport) {
         Map<String, Object> m = new LinkedHashMap<>();
+        List<Map<String, Object>> vouchers = new ArrayList<>();
+        snap.getVouchers().forEach(v -> vouchers.add(toVoucherMap(v)));
+        m.put("vouchers", vouchers);
+        m.put("bank", toBankMap(snap.getBankConfig()));
         m.put("stateVersion", snap.getStateVersion());
         m.put("serverTime", snap.getServerTime());
         m.put("publicBaseUrl", publicBaseUrl);
@@ -258,7 +311,27 @@ public final class WebJsonMapper {
                 top.add(tm);
             }
             rm.put("topSellingItems", top);
+            rm.put("discountTotal", report.getDiscountTotal());
+            rm.put("averageBill", report.getAverageBillValue());
+            List<Long> hourly = new ArrayList<>();
+            for (long h : report.getHourlyRevenue()) hourly.add(h);
+            rm.put("hourlyRevenue", hourly);
             m.put("report", rm);
+        }
+        if (weekReport != null) {
+            List<Map<String, Object>> days = new ArrayList<>();
+            for (var d : weekReport.getDailyRevenue()) {
+                Map<String, Object> dm = new LinkedHashMap<>();
+                dm.put("date", d.getDate().toString());
+                dm.put("revenue", d.getRevenue());
+                dm.put("bills", d.getBills());
+                days.add(dm);
+            }
+            Map<String, Object> wm = new LinkedHashMap<>();
+            wm.put("totalRevenue", weekReport.getTotalRevenue());
+            wm.put("paidBillsCount", weekReport.getPaidBillsCount());
+            wm.put("days", days);
+            m.put("week", wm);
         }
         return m;
     }

@@ -33,6 +33,22 @@ public final class FormatUtil {
         return VND_FORMAT.format(amount) + " đ";
     }
 
+    /** Dạng rút gọn cho trục biểu đồ: 950k, 1,2tr, 15tr. */
+    public static String formatVndShort(long amount) {
+        long abs = Math.abs(amount);
+        String sign = amount < 0 ? "-" : "";
+        if (abs >= 1_000_000L) {
+            double m = abs / 1_000_000.0;
+            String txt = m >= 10 ? String.valueOf(Math.round(m)) : String.format(Locale.ROOT, "%.1f", m).replace('.', ',');
+            if (txt.endsWith(",0")) txt = txt.substring(0, txt.length() - 2);
+            return sign + txt + "tr";
+        }
+        if (abs >= 1_000L) {
+            return sign + Math.round(abs / 1000.0) + "k";
+        }
+        return sign + abs;
+    }
+
     public static String formatTime(long epochMillis) {
         return TIME_FMT.format(Instant.ofEpochMilli(epochMillis));
     }

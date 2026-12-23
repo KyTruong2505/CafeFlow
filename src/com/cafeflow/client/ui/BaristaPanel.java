@@ -52,7 +52,7 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
         topCard.setLayout(new BorderLayout(10, 4));
         JPanel titleLeft = new JPanel(new GridLayout(2, 1, 2, 2));
         titleLeft.setOpaque(false);
-        JLabel title = new JLabel("Hàng chờ Pha chế (Sắp xếp theo thời gian nhận đơn FIFO)");
+        JLabel title = new JLabel("Hàng chờ Pha chế");
         title.setFont(CafeTheme.FONT_TITLE);
         title.setForeground(CafeTheme.ACCENT_ESPRESSO);
         lblQueueStats.setFont(CafeTheme.FONT_BODY_BOLD);
@@ -107,7 +107,7 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
         }
 
         lblQueueStats.setText(String.format(
-                "Mới: %d món   |   Đang pha chế: %d món   |   Sẵn sàng chờ giao: %d món",
+                "FIFO theo giờ nhận đơn  ·  %d mới  ·  %d đang pha  ·  %d sẵn sàng chờ giao",
                 countNew, countInProgress, countReady));
 
         queueContainer.removeAll();
@@ -133,10 +133,6 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
         Order o = entry.order;
         OrderItem item = entry.item;
 
-        JPanel card = CafeTheme.createCardPanel();
-        card.setLayout(new BorderLayout(12, 6));
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 108));
-
         Color fg = CafeTheme.itemStatusForeground(item.getStatus());
         Color bg = switch (item.getStatus()) {
             case NEW -> CafeTheme.AMBER_BG;
@@ -145,10 +141,40 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
             case CANCELLED -> CafeTheme.RED_BG;
         };
 
-        JPanel left = new JPanel(new GridLayout(3, 1, 2, 2));
+        JPanel card = new CafeTheme.AccentCard(fg);
+        card.setLayout(new BorderLayout(14, 4));
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 96));
+
+        long waitMin = Math.max(0, (System.currentTimeMillis() - o.getCreatedAt()) / 60_000L);
+        boolean late = waitMin >= 10 && item.getStatus() != OrderItemStatus.READY;
+
+        // Cột trái: số bàn nổi bật để pha chế nhìn từ xa
+        JPanel tableBox = new JPanel(new GridLayout(2, 1, 0, 0));
+        tableBox.setOpaque(false);
+        tableBox.setPreferredSize(new Dimension(92, 60));
+        JLabel tableLbl = new JLabel(o.getTableName(), JLabel.CENTER);
+        tableLbl.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 17));
+        tableLbl.setForeground(CafeTheme.TEXT_DARK);
+        JLabel waitLbl = new JLabel(waitMin + " phút", JLabel.CENTER);
+        waitLbl.setFont(CafeTheme.FONT_SMALL_BOLD);
+        waitLbl.setForeground(late ? CafeTheme.RED_FG : CafeTheme.TEXT_MUTED);
+        tableBox.add(tableLbl);
+        tableBox.add(waitLbl);
+
+        JPanel left = new JPanel(new GridLayout(3, 1, 0, 1));
         left.setOpaque(false);
-        JLabel metaLbl = new JLabel(String.format("%s  |  Lượt #%d (%s)  |  Nhận lúc %s  |  %s",
-                o.getTableName(),
+        JLabel itemLbl = new JLabel(item.getMenuItemName() + "  ×" + item.getQuantity());
+        itemLbl.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 16));
+        itemLbl.setForeground(CafeTheme.ACCENT_ESPRESSO);
+
+        String custom = item.getCustomizationSummary();
+        String notePart = item.getNote().isEmpty() ? "" : "   ·   Ghi chú: " + item.getNote();
+        JLabel detailLbl = new JLabel(
+                (custom.isEmpty() ? "Mặc định" : custom) + notePart);
+        detailLbl.setFont(item.getNote().isEmpty() ? CafeTheme.FONT_BODY : CafeTheme.FONT_BODY_BOLD);
+        detailLbl.setForeground(item.getNote().isEmpty() ? CafeTheme.TEXT_DARK : CafeTheme.AMBER_FG);
+
+        JLabel metaLbl = new JLabel(String.format("Lượt #%d · %s · nhận lúc %s · %s",
                 o.getRoundNumber(),
                 o.getId(),
                 FormatUtil.formatTime(o.getCreatedAt()),
@@ -156,23 +182,15 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
         metaLbl.setFont(CafeTheme.FONT_SMALL);
         metaLbl.setForeground(CafeTheme.TEXT_MUTED);
 
-        JLabel itemLbl = new JLabel(item.getMenuItemName() + "  x" + item.getQuantity());
-        itemLbl.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 16));
-        itemLbl.setForeground(CafeTheme.ACCENT_ESPRESSO);
-
-        String custom = item.getCustomizationSummary();
-        String notePart = item.getNote().isEmpty() ? "" : "   |   Ghi chú: " + item.getNote();
-        JLabel detailLbl = new JLabel(
-                (custom.isEmpty() ? "Mặc định" : "Tùy chỉnh: " + custom) + notePart);
-        detailLbl.setFont(CafeTheme.FONT_BODY_BOLD);
-        detailLbl.setForeground(item.getNote().isEmpty() ? CafeTheme.TEXT_DARK : CafeTheme.AMBER_FG);
-
-        left.add(metaLbl);
         left.add(itemLbl);
         left.add(detailLbl);
+        left.add(metaLbl);
 
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 12));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 14));
         right.setOpaque(false);
+        if (late) {
+            right.add(CafeTheme.createBadge("Chờ lâu", CafeTheme.RED_FG, CafeTheme.RED_BG, true));
+        }
         right.add(CafeTheme.createBadge(item.getStatus().getDisplayName(), fg, bg, true));
 
         if (item.getStatus() == OrderItemStatus.NEW) {
@@ -187,6 +205,7 @@ public class BaristaPanel extends JPanel implements ClientContext.StateObserver 
             right.add(btnReady);
         }
 
+        card.add(tableBox, BorderLayout.WEST);
         card.add(left, BorderLayout.CENTER);
         card.add(right, BorderLayout.EAST);
         return card;

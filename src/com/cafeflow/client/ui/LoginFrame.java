@@ -59,39 +59,49 @@ public class LoginFrame extends JFrame {
         heroBody.setLayout(new BoxLayout(heroBody, BoxLayout.Y_AXIS));
         heroBody.setOpaque(false);
 
-        JLabel brand = new JLabel("CaféFlow");
+        JPanel brandRow = new JPanel(new BorderLayout(12, 0));
+        brandRow.setOpaque(false);
+        brandRow.setAlignmentX(LEFT_ALIGNMENT);
+        brandRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        MainAppFrame.BrandMark mark = new MainAppFrame.BrandMark();
+        brandRow.add(mark, BorderLayout.WEST);
+        JLabel brand = new JLabel("CaféFlow POS");
         brand.setFont(CafeTheme.FONT_HERO);
         brand.setForeground(Color.WHITE);
-        JLabel sub = new JLabel("Không gian vận hành quán cà phê tinh gọn & đồng bộ");
+        brandRow.add(brand, BorderLayout.CENTER);
+
+        JLabel sub = new JLabel("Vận hành quán cà phê tinh gọn & đồng bộ");
         sub.setFont(CafeTheme.FONT_SECTION);
         sub.setForeground(new Color(202, 195, 187));
+        sub.setAlignmentX(LEFT_ALIGNMENT);
 
-        heroBody.add(brand);
-        heroBody.add(Box.createVerticalStrut(6));
+        heroBody.add(brandRow);
+        heroBody.add(Box.createVerticalStrut(10));
         heroBody.add(sub);
-        heroBody.add(Box.createVerticalStrut(26));
+        heroBody.add(Box.createVerticalStrut(24));
 
         String[][] highlights = {
-                {"Phục vụ", "Quản lý bàn, khóa/mở mã QR và hỗ trợ khách tại bàn"},
-                {"Pha chế", "Nhận đơn từ QR điện thoại & quầy theo thứ tự thời gian"},
-                {"Thu ngân", "Tổng hợp lượt gọi món, thu tiền mặt/CK và đóng bàn"},
-                {"Đa thiết bị", "Hỗ trợ cả App máy tính và trình duyệt Web (/staff)"}
+                {"Phục vụ", "Sơ đồ bàn, chuyển / gộp bàn, khóa mã QR"},
+                {"Pha chế", "Hàng chờ FIFO, cảnh báo món chờ lâu"},
+                {"Thu ngân", "Voucher, giảm tay, tiền mặt & VietQR"},
+                {"Quản lý", "Biểu đồ doanh thu theo giờ / ngày, top món"},
+                {"Đa thiết bị", "App máy tính, Web POS (/staff), QR tại bàn"}
         };
         for (String[] item : highlights) {
-            JPanel line = new JPanel(new BorderLayout(10, 2));
+            JPanel line = new JPanel(new GridLayout(2, 1, 0, 1));
             line.setOpaque(false);
-            line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+            line.setAlignmentX(LEFT_ALIGNMENT);
+            line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
             JLabel k = new JLabel(item[0]);
             k.setFont(CafeTheme.FONT_BODY_BOLD);
             k.setForeground(new Color(235, 212, 195));
-            k.setPreferredSize(new Dimension(88, 22));
             JLabel v = new JLabel(item[1]);
             v.setFont(CafeTheme.FONT_BODY);
             v.setForeground(new Color(196, 189, 182));
-            line.add(k, BorderLayout.WEST);
-            line.add(v, BorderLayout.CENTER);
+            line.add(k);
+            line.add(v);
             heroBody.add(line);
-            heroBody.add(Box.createVerticalStrut(8));
+            heroBody.add(Box.createVerticalStrut(10));
         }
 
         JLabel demoHint = new JLabel("Mật khẩu mặc định tài khoản mẫu: 123456");

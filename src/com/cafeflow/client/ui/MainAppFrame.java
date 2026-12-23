@@ -51,25 +51,29 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         root.setBackground(CafeTheme.BG_CREAM);
 
         // Minimalist Top Header
-        JPanel header = new JPanel(new BorderLayout(12, 8));
+        JPanel header = new JPanel(new BorderLayout(14, 8));
         header.setBackground(CafeTheme.BG_SIDEBAR);
-        header.setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 18));
+        header.setBorder(BorderFactory.createEmptyBorder(12, 20, 12, 18));
 
         UserAccount user = context.getCurrentUser();
         JPanel leftInfo = new JPanel(new GridLayout(2, 1, 2, 2));
         leftInfo.setOpaque(false);
-        JLabel appTitle = new JLabel("CaféFlow  ·  " + user.getFullName());
+        JLabel appTitle = new JLabel("CaféFlow POS");
         appTitle.setFont(CafeTheme.FONT_TITLE);
         appTitle.setForeground(Color.WHITE);
         lblVersion.setFont(CafeTheme.FONT_SMALL);
-        lblVersion.setForeground(new Color(195, 188, 180));
+        lblVersion.setForeground(CafeTheme.HEADER_MUTED);
         leftInfo.add(appTitle);
         leftInfo.add(lblVersion);
+        JPanel brand = new JPanel(new BorderLayout(12, 0));
+        brand.setOpaque(false);
+        brand.add(new BrandMark(), BorderLayout.WEST);
+        brand.add(leftInfo, BorderLayout.CENTER);
 
         JPanel rightControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
         rightControls.setOpaque(false);
-        JLabel roleBadge = CafeTheme.createBadge(user.getRolesLabel(),
-                new Color(235, 212, 195), new Color(56, 48, 43));
+        JLabel roleBadge = CafeTheme.createBadge(user.getFullName() + " · " + user.getRolesLabel(),
+                new Color(240, 220, 204), new Color(58, 48, 42));
 
         btnSimDrop.addActionListener(e -> {
             if (context.getNetworkClient().isConnected()) {
@@ -89,7 +93,7 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         rightControls.add(btnSimDrop);
         rightControls.add(btnSwitchUser);
 
-        header.add(leftInfo, BorderLayout.CENTER);
+        header.add(brand, BorderLayout.CENTER);
         header.add(rightControls, BorderLayout.EAST);
 
         // Live Service Call Notification Strip (auto-hidden when empty)
@@ -106,8 +110,7 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
 
         // Role-based Tabs
         JTabbedPane tabs = new JTabbedPane();
-        tabs.setFont(CafeTheme.FONT_SECTION);
-        tabs.setBackground(CafeTheme.BG_CREAM);
+        CafeTheme.styleTabs(tabs, true);
 
         if (context.hasRole(Role.WAITER, Role.MANAGER)) {
             WaiterPanel waiterPanel = new WaiterPanel(context);
@@ -166,9 +169,13 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
             return;
         }
         int lockedQrCount = (int) snapshot.getTables().stream().filter(t -> t.isQrLocked()).count();
-        lblVersion.setText(String.format("Máy chủ %s:%d  ·  Bàn đang mở QR: %d  ·  Tổng đơn: %d",
+        long busy = snapshot.getTables().stream()
+                .filter(t -> t.getStatus() != com.cafeflow.common.model.TableStatus.AVAILABLE).count();
+        lblVersion.setText(String.format("Máy chủ %s:%d  ·  %d/%d bàn có khách  ·  %d QR đang dùng  ·  %d đơn",
                 context.getNetworkClient().getHost(),
                 context.getNetworkClient().getTcpPort(),
+                busy,
+                snapshot.getTables().size(),
                 lockedQrCount,
                 snapshot.getOrders().size()));
 
@@ -211,6 +218,31 @@ public class MainAppFrame extends JFrame implements ClientContext.StateObserver 
         callBannerPanel.setVisible(true);
         callBannerPanel.revalidate();
         callBannerPanel.repaint();
+    }
+
+    /** Logo tròn màu caramel với chữ CF. */
+    public static class BrandMark extends JPanel {
+        public BrandMark() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(40, 40));
+        }
+
+        @Override
+        protected void paintComponent(java.awt.Graphics g) {
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int d = Math.min(getWidth(), getHeight()) - 2;
+            int y = (getHeight() - d) / 2;
+            g2.setColor(CafeTheme.ACCENT_CARAMEL);
+            g2.fillRoundRect(0, y, d, d, 12, 12);
+            g2.setColor(Color.WHITE);
+            g2.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 15));
+            java.awt.FontMetrics fm = g2.getFontMetrics();
+            String t = "CF";
+            g2.drawString(t, (d - fm.stringWidth(t)) / 2, y + (d + fm.getAscent() - fm.getDescent()) / 2);
+            g2.dispose();
+        }
     }
 
     @Override

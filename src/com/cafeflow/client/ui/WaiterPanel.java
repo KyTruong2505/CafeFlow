@@ -91,6 +91,8 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
     private final JButton btnRequestPayment = CafeTheme.caramelButton("Chờ TT");
     private final JButton btnMarkCleaned = CafeTheme.successButton("Dọn xong");
     private final JButton btnUnlockQr = CafeTheme.secondaryButton("Mở khóa QR");
+    private final JButton btnTransfer = CafeTheme.secondaryButton("Chuyển / Gộp bàn");
+    private final JLabel lblTableLegend = CafeTheme.mutedLabel(" ");
 
     private final List<CartEntry> cart = new ArrayList<>();
     private String pendingRequestId = newRequestId();
@@ -117,12 +119,11 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         // LEFT: Tables
         JPanel leftCard = CafeTheme.createCardPanel();
         leftCard.setLayout(new BorderLayout(0, 8));
-        leftCard.setPreferredSize(new Dimension(340, 0));
+        leftCard.setPreferredSize(new Dimension(360, 0));
 
         JPanel leftTop = new JPanel(new BorderLayout(0, 6));
         leftTop.setOpaque(false);
-        JLabel tblTitle = new JLabel("Sơ đồ bàn");
-        tblTitle.setFont(CafeTheme.FONT_SECTION);
+        JLabel tblTitle = CafeTheme.sectionTitle("Sơ đồ bàn");
         JPanel areaFilterBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         areaFilterBar.setOpaque(false);
         for (String area : new String[]{"Tất cả", "Tầng trệt", "Sân vườn", "Tầng lầu"}) {
@@ -134,23 +135,36 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
             });
             areaFilterBar.add(btn);
         }
-        leftTop.add(tblTitle, BorderLayout.NORTH);
+        JPanel titleRow = new JPanel(new BorderLayout());
+        titleRow.setOpaque(false);
+        titleRow.add(tblTitle, BorderLayout.WEST);
+        titleRow.add(lblTableLegend, BorderLayout.EAST);
+        leftTop.add(titleRow, BorderLayout.NORTH);
         leftTop.add(areaFilterBar, BorderLayout.SOUTH);
 
         tablesGrid.setBackground(CafeTheme.BG_CARD);
         JScrollPane tablesScroll = new JScrollPane(tablesGrid);
         CafeTheme.styleScrollPane(tablesScroll);
 
-        JPanel tableActions = new JPanel(new GridLayout(2, 2, 6, 6));
-        tableActions.setOpaque(false);
+        JPanel tableActionsGrid = new JPanel(new GridLayout(2, 2, 6, 6));
+        tableActionsGrid.setOpaque(false);
         btnOpenTable.addActionListener(e -> handleOpenTable());
         btnRequestPayment.addActionListener(e -> handleRequestPayment());
         btnMarkCleaned.addActionListener(e -> handleMarkCleaned());
         btnUnlockQr.addActionListener(e -> handleUnlockQr());
-        tableActions.add(btnOpenTable);
-        tableActions.add(btnRequestPayment);
-        tableActions.add(btnMarkCleaned);
-        tableActions.add(btnUnlockQr);
+        btnTransfer.addActionListener(e -> TableTransferDialog.show(this, context, selectedTableId, newId -> {
+            selectedTableId = newId;
+            refreshTables();
+            refreshSelectedTableOrders();
+        }));
+        tableActionsGrid.add(btnOpenTable);
+        tableActionsGrid.add(btnRequestPayment);
+        tableActionsGrid.add(btnMarkCleaned);
+        tableActionsGrid.add(btnUnlockQr);
+        JPanel tableActions = new JPanel(new BorderLayout(0, 6));
+        tableActions.setOpaque(false);
+        tableActions.add(tableActionsGrid, BorderLayout.CENTER);
+        tableActions.add(btnTransfer, BorderLayout.SOUTH);
 
         leftCard.add(leftTop, BorderLayout.NORTH);
         leftCard.add(tablesScroll, BorderLayout.CENTER);
@@ -360,59 +374,100 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         tablesGrid.removeAll();
 
         Map<String, Long> sessionTotals = computeSessionTotals(snap);
+        Map<String, Long> openedAt = new LinkedHashMap<>();
+        for (TableSession ses : snap.getActiveSessions()) {
+            openedAt.put(ses.getId(), ses.getOpenedAt());
+        }
+        int free = 0;
+        int busy = 0;
         for (CafeTable t : snap.getTables()) {
+            if (t.getStatus() == TableStatus.AVAILABLE) free++; else busy++;
             if (!"Tất cả".equals(selectedArea) && !t.getArea().equals(selectedArea)) {
                 continue;
             }
-            boolean isSelected = t.getId().equals(selectedTableId);
-            JPanel card = new CafeTheme.RoundedPanel(10,
-                    isSelected ? new Color(247, 239, 234) : Color.WHITE,
-                    isSelected ? CafeTheme.ACCENT_CARAMEL : CafeTheme.BORDER_WARM);
-            card.setLayout(new BorderLayout(4, 6));
-            card.setBorder(BorderFactory.createEmptyBorder(9, 10, 9, 10));
-
-            JLabel nameLbl = new JLabel(t.getName());
-            nameLbl.setFont(CafeTheme.FONT_BODY_BOLD);
-            JLabel areaLbl = new JLabel(t.isQrLocked() ? "Khóa QR" : t.getArea());
-            areaLbl.setFont(CafeTheme.FONT_SMALL_BOLD);
-            areaLbl.setForeground(t.isQrLocked() ? CafeTheme.RED_FG : CafeTheme.TEXT_MUTED);
-
-            JLabel badge = CafeTheme.createBadge(
-                    t.getStatus().getDisplayName(),
-                    CafeTheme.tableForeground(t.getStatus()),
-                    CafeTheme.tableBackground(t.getStatus()),
-                    true);
-
-            long due = t.getCurrentSessionId() == null ? 0L : sessionTotals.getOrDefault(t.getCurrentSessionId(), 0L);
-            JLabel totalLbl = new JLabel(due > 0 ? FormatUtil.formatVnd(due) : " ");
-            totalLbl.setFont(CafeTheme.FONT_BODY_BOLD);
-            totalLbl.setForeground(CafeTheme.ACCENT_ESPRESSO);
-
-            JPanel top = new JPanel(new BorderLayout());
-            top.setOpaque(false);
-            top.add(nameLbl, BorderLayout.WEST);
-            top.add(areaLbl, BorderLayout.EAST);
-
-            JPanel bottom = new JPanel(new BorderLayout());
-            bottom.setOpaque(false);
-            bottom.add(badge, BorderLayout.WEST);
-            bottom.add(totalLbl, BorderLayout.EAST);
-
-            card.add(top, BorderLayout.NORTH);
-            card.add(bottom, BorderLayout.SOUTH);
-            card.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
-            card.addMouseListener(new java.awt.event.MouseAdapter() {
-                @Override
-                public void mouseClicked(java.awt.event.MouseEvent e) {
-                    selectedTableId = t.getId();
-                    refreshTables();
-                    refreshSelectedTableOrders();
-                }
-            });
-            tablesGrid.add(card);
+            tablesGrid.add(buildTableCard(t, sessionTotals, openedAt));
         }
+        lblTableLegend.setText(free + " trống · " + busy + " có khách");
         tablesGrid.revalidate();
         tablesGrid.repaint();
+    }
+
+    private JPanel buildTableCard(CafeTable t, Map<String, Long> sessionTotals, Map<String, Long> openedAt) {
+        boolean isSelected = t.getId().equals(selectedTableId);
+        Color stripe = CafeTheme.tableForeground(t.getStatus());
+        JPanel card = new CafeTheme.RoundedPanel(14,
+                isSelected ? CafeTheme.ACCENT_CARAMEL_SOFT : Color.WHITE,
+                isSelected ? CafeTheme.ACCENT_CARAMEL : CafeTheme.BORDER_WARM) {
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                super.paintComponent(g);
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(stripe);
+                g2.fillRoundRect(0, 12, 4, getHeight() - 24, 4, 4);
+                g2.dispose();
+            }
+        };
+        card.setLayout(new BorderLayout(4, 6));
+        card.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 12));
+
+        JLabel nameLbl = new JLabel(t.getName());
+        nameLbl.setFont(CafeTheme.FONT_SECTION);
+        JLabel metaLbl = CafeTheme.mutedLabel(t.getSeats() + " chỗ");
+        if (t.isQrLocked()) {
+            metaLbl.setText("QR đang khóa");
+            metaLbl.setForeground(CafeTheme.RED_FG);
+            metaLbl.setFont(CafeTheme.FONT_SMALL_BOLD);
+        }
+
+        long due = t.getCurrentSessionId() == null ? 0L : sessionTotals.getOrDefault(t.getCurrentSessionId(), 0L);
+        Long opened = t.getCurrentSessionId() == null ? null : openedAt.get(t.getCurrentSessionId());
+        String elapsed = "";
+        if (opened != null && t.getStatus() != TableStatus.AVAILABLE) {
+            long mins = Math.max(0, (System.currentTimeMillis() - opened) / 60000L);
+            elapsed = mins < 60 ? mins + " phút" : (mins / 60) + " giờ " + (mins % 60) + "p";
+        }
+
+        JPanel top = new JPanel(new BorderLayout());
+        top.setOpaque(false);
+        top.add(nameLbl, BorderLayout.WEST);
+        top.add(metaLbl, BorderLayout.EAST);
+
+        JLabel badge = CafeTheme.createBadge(
+                t.getStatus().getDisplayName(),
+                CafeTheme.tableForeground(t.getStatus()),
+                CafeTheme.tableBackground(t.getStatus()),
+                true);
+        JPanel mid = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        mid.setOpaque(false);
+        mid.add(badge);
+
+        JLabel timeLbl = CafeTheme.mutedLabel(elapsed.isEmpty() ? t.getArea() : "Ngồi " + elapsed);
+        JLabel totalLbl = new JLabel(due > 0 ? FormatUtil.formatVnd(due) : "—");
+        totalLbl.setFont(CafeTheme.FONT_BODY_BOLD);
+        totalLbl.setForeground(due > 0 ? CafeTheme.TEXT_DARK : CafeTheme.TEXT_MUTED);
+        JPanel bottom = new JPanel(new BorderLayout());
+        bottom.setOpaque(false);
+        bottom.add(timeLbl, BorderLayout.WEST);
+        bottom.add(totalLbl, BorderLayout.EAST);
+
+        card.add(top, BorderLayout.NORTH);
+        card.add(mid, BorderLayout.CENTER);
+        card.add(bottom, BorderLayout.SOUTH);
+        card.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        card.setToolTipText(t.getName() + " · " + t.getArea() + " · " + t.getSeats() + " chỗ");
+        card.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                selectedTableId = t.getId();
+                refreshTables();
+                refreshSelectedTableOrders();
+                if (e.getClickCount() == 2 && TableTransferDialog.canTransfer(t)) {
+                    TableTransferDialog.show(WaiterPanel.this, context, t.getId(), newId -> selectedTableId = newId);
+                }
+            }
+        });
+        return card;
     }
 
     private void refreshMenu() {
@@ -572,6 +627,7 @@ public class WaiterPanel extends JPanel implements ClientContext.StateObserver {
         btnOpenTable.setEnabled(table.getStatus() == TableStatus.AVAILABLE);
         btnRequestPayment.setEnabled(table.getStatus() == TableStatus.SERVING);
         btnUnlockQr.setText(table.isQrLocked() ? "Mở khóa QR" : "Đổi mã QR");
+        btnTransfer.setEnabled(TableTransferDialog.canTransfer(table));
 
         orderedRefs.clear();
         orderedModel.setRowCount(0);

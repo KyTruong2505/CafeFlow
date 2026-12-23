@@ -1,14 +1,18 @@
 package com.cafeflow.client.ui;
 
 import com.cafeflow.common.model.AuditLogEntry;
+import com.cafeflow.common.model.BankAccountConfig;
+import com.cafeflow.common.model.BankAccountConfig.BankOption;
 import com.cafeflow.common.model.CafeStateSnapshot;
 import com.cafeflow.common.model.DashboardReport;
 import com.cafeflow.common.model.DashboardReport.CancelledItemInfo;
+import com.cafeflow.common.model.DashboardReport.DailyRevenue;
 import com.cafeflow.common.model.DashboardReport.TopSellingItem;
 import com.cafeflow.common.model.MenuCategory;
 import com.cafeflow.common.model.MenuItem;
 import com.cafeflow.common.model.Role;
 import com.cafeflow.common.model.UserAccount;
+import com.cafeflow.common.model.Voucher;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveMenuItemRequest;
 import com.cafeflow.common.protocol.ProtocolPayloads.SaveUserRequest;
 import com.cafeflow.common.util.FormatUtil;
@@ -33,29 +37,61 @@ import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.GridLayout;
+import java.awt.Insets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
 
+/**
+ * Phân hệ Quản lý qua Java RMI (Bài 9): Báo cáo & biểu đồ doanh thu, Thực đơn, Khuyến mãi & VietQR, Nhân viên, Audit Log.
+ */
 public class ManagerPanel extends JPanel implements ClientContext.StateObserver {
     private final ClientContext context;
 
-    private final JTextField txtFromDate = new JTextField(LocalDate.now().toString(), 10);
-    private final JTextField txtToDate = new JTextField(LocalDate.now().toString(), 10);
+    private final JTextField txtFromDate = new JTextField(LocalDate.now().toString(), 9);
+    private final JTextField txtToDate = new JTextField(LocalDate.now().toString(), 9);
+    private final JLabel lblRangeCaption = CafeTheme.mutedLabel(" ");
 
     private final JLabel lblKpiRevenue = new JLabel("0 đ");
-    private final JLabel lblKpiBills = new JLabel("0 hóa đơn");
-    private final JLabel lblKpiMethods = new JLabel("Tiền mặt: 0 đ | CK: 0 đ");
-    private final JLabel lblKpiRefunds = new JLabel("0 đơn (0 đ)");
+    private final JLabel lblKpiRevenueSub = new JLabel(" ");
+    private final JLabel lblKpiBills = new JLabel("0");
+    private final JLabel lblKpiBillsSub = new JLabel(" ");
+    private final JLabel lblKpiAvg = new JLabel("0 đ");
+    private final JLabel lblKpiAvgSub = new JLabel(" ");
+    private final JLabel lblKpiDiscount = new JLabel("0 đ");
+    private final JLabel lblKpiDiscountSub = new JLabel(" ");
+    private final JLabel lblKpiRefunds = new JLabel("0 đ");
+    private final JLabel lblKpiRefundsSub = new JLabel(" ");
 
-    private final DefaultTableModel topItemsModel;
+    private final ChartComponents.BarChart revenueChart = new ChartComponents.BarChart();
+    private final JLabel lblRevenueChartTitle = CafeTheme.sectionTitle("Doanh thu");
+    private final JLabel lblRevenueChartSub = CafeTheme.mutedLabel(" ");
+    private final ChartComponents.DonutChart methodChart = new ChartComponents.DonutChart();
+    private final ChartComponents.HorizontalBarChart topItemsChart = new ChartComponents.HorizontalBarChart();
+
     private final DefaultTableModel cancelledModel;
     private final DefaultTableModel menuModel;
     private final JTable menuTable;
     private final List<MenuItem> displayedMenuItems = new ArrayList<>();
+
+    private final DefaultTableModel voucherModel;
+    private final JTable voucherTable;
+    private final List<Voucher> displayedVouchers = new ArrayList<>();
+
+    private final JComboBox<BankOption> cbBank = new JComboBox<>(BankAccountConfig.COMMON_BANKS.toArray(new BankOption[0]));
+    private final JTextField txtAccountNo = new JTextField(14);
+    private final JTextField txtAccountName = new JTextField(14);
+    private final JCheckBox chkVietQrEnabled = new JCheckBox("Hiện mã VietQR cho khách & thu ngân", true);
+    private final VietQrPanel bankPreview = new VietQrPanel();
+    private boolean bankFormLoaded = false;
 
     private final DefaultTableModel usersModel;
     private final JTable usersTable;
@@ -67,140 +103,283 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
         this.context = context;
         setLayout(new BorderLayout(10, 10));
         setBackground(CafeTheme.BG_CREAM);
-        CafeTheme.addPadding(this, 10, 10, 10, 10);
+        CafeTheme.addPadding(this, 14, 14, 14, 14);
 
-        JPanel rmiBanner = CafeTheme.createCardPanel();
-        rmiBanner.setLayout(new BorderLayout(10, 0));
-        JLabel rmiLbl = new JLabel("Phân hệ Quản trị & Báo cáo qua Java RMI (Bài 9): "
-                + context.getRmiClient().getServiceUrl());
-        rmiLbl.setFont(CafeTheme.FONT_BODY_BOLD);
-        rmiLbl.setForeground(CafeTheme.BLUE_FG);
-        JButton btnReloadAll = CafeTheme.primaryButton("Làm mới toàn bộ qua Java RMI");
-        btnReloadAll.addActionListener(e -> loadAllViaRmi());
-        rmiBanner.add(rmiLbl, BorderLayout.WEST);
-        rmiBanner.add(btnReloadAll, BorderLayout.EAST);
+        cancelledModel = readOnlyModel("Đơn", "Bàn", "Món", "SL", "Lý do hủy", "Người hủy", "Thời gian");
+        menuModel = readOnlyModel("Mã", "Danh mục", "Tên món", "Giá hiện hành", "Trạng thái", "Mô tả");
+        menuTable = new JTable(menuModel);
+        voucherModel = readOnlyModel("Mã", "Chương trình", "Ưu đãi", "Điều kiện", "Trạng thái");
+        voucherTable = new JTable(voucherModel);
+        usersModel = readOnlyModel("Mã NV", "Tên đăng nhập", "Họ tên", "Vai trò (kiêm nhiệm)", "Trạng thái");
+        usersTable = new JTable(usersModel);
+        auditModel = readOnlyModel("Mã", "Thời gian", "Người thực hiện", "Hành động", "Đối tượng", "Chi tiết");
 
         JTabbedPane subTabs = new JTabbedPane();
+        CafeTheme.styleTabs(subTabs, false);
+        subTabs.addTab("Tổng quan doanh thu", buildReportTab());
+        subTabs.addTab("Thực đơn", buildMenuTab());
+        subTabs.addTab("Khuyến mãi & VietQR", buildPromoTab());
+        subTabs.addTab("Nhân viên & Phân quyền", buildUsersTab());
+        subTabs.addTab("Nhật ký hệ thống", buildAuditTab());
 
-        // Tab 1: Reports
-        JPanel reportTab = new JPanel(new BorderLayout(10, 10));
-        reportTab.setBackground(CafeTheme.BG_CREAM);
+        JPanel rmiBar = new JPanel(new BorderLayout());
+        rmiBar.setOpaque(false);
+        JLabel rmiLbl = CafeTheme.mutedLabel("Dữ liệu quản trị qua Java RMI · " + context.getRmiClient().getServiceUrl());
+        JButton btnReloadAll = CafeTheme.smallButton(CafeTheme.secondaryButton("Làm mới tất cả"));
+        btnReloadAll.addActionListener(e -> loadAllViaRmi());
+        rmiBar.add(rmiLbl, BorderLayout.WEST);
+        rmiBar.add(btnReloadAll, BorderLayout.EAST);
+
+        add(subTabs, BorderLayout.CENTER);
+        add(rmiBar, BorderLayout.SOUTH);
+
+        onStateUpdated(context.getSnapshot());
+        loadAllViaRmi();
+    }
+
+    // ============================== Builders ==============================
+
+    private static DefaultTableModel readOnlyModel(String... cols) {
+        return new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int r, int c) {
+                return false;
+            }
+        };
+    }
+
+    private static JScrollPane scroll(JTable t) {
+        CafeTheme.styleTable(t);
+        JScrollPane sp = new JScrollPane(t);
+        CafeTheme.styleScrollPane(sp);
+        return sp;
+    }
+
+    private static JPanel titled(String title, String sub, java.awt.Component body) {
+        JPanel card = CafeTheme.createCardPanel();
+        card.setLayout(new BorderLayout(0, 10));
+        JPanel head = new JPanel(new GridLayout(sub == null ? 1 : 2, 1, 0, 1));
+        head.setOpaque(false);
+        head.add(CafeTheme.sectionTitle(title));
+        if (sub != null) head.add(CafeTheme.mutedLabel(sub));
+        card.add(head, BorderLayout.NORTH);
+        card.add(body, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel buildReportTab() {
+        JPanel tab = new JPanel(new BorderLayout(0, 12));
+        tab.setOpaque(false);
 
         CafeTheme.styleInput(txtFromDate);
         CafeTheme.styleInput(txtToDate);
-        JPanel filterBar = CafeTheme.createCardPanel();
-        filterBar.setLayout(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        filterBar.add(new JLabel("Từ ngày (yyyy-MM-dd):"));
-        filterBar.add(txtFromDate);
-        filterBar.add(new JLabel("Đến ngày:"));
-        filterBar.add(txtToDate);
-        JButton btnRunReport = CafeTheme.primaryButton("Xem báo cáo (RMI)");
-        btnRunReport.addActionListener(e -> loadReportViaRmi());
-        JButton btnToday = CafeTheme.secondaryButton("Hôm nay");
-        btnToday.addActionListener(e -> {
-            String today = LocalDate.now().toString();
-            txtFromDate.setText(today);
-            txtToDate.setText(today);
-            loadReportViaRmi();
-        });
-        JButton btn7Days = CafeTheme.secondaryButton("7 ngày gần đây");
-        btn7Days.addActionListener(e -> {
-            txtFromDate.setText(LocalDate.now().minusDays(6).toString());
-            txtToDate.setText(LocalDate.now().toString());
-            loadReportViaRmi();
-        });
-        filterBar.add(btnRunReport);
-        filterBar.add(btnToday);
-        filterBar.add(btn7Days);
+        JPanel filterBar = new JPanel(new BorderLayout());
+        filterBar.setOpaque(false);
+        JPanel quick = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        quick.setOpaque(false);
+        String[][] ranges = {{"Hôm nay", "0"}, {"7 ngày", "6"}, {"30 ngày", "29"}};
+        for (String[] r : ranges) {
+            JButton b = CafeTheme.smallButton(CafeTheme.secondaryButton(r[0]));
+            int days = Integer.parseInt(r[1]);
+            b.addActionListener(e -> {
+                txtFromDate.setText(LocalDate.now().minusDays(days).toString());
+                txtToDate.setText(LocalDate.now().toString());
+                loadReportViaRmi();
+            });
+            quick.add(b);
+        }
+        quick.add(Box(12));
+        quick.add(CafeTheme.mutedLabel("Từ"));
+        quick.add(txtFromDate);
+        quick.add(CafeTheme.mutedLabel("đến"));
+        quick.add(txtToDate);
+        JButton btnRun = CafeTheme.smallButton(CafeTheme.primaryButton("Xem báo cáo"));
+        btnRun.addActionListener(e -> loadReportViaRmi());
+        quick.add(btnRun);
+        filterBar.add(quick, BorderLayout.WEST);
+        filterBar.add(lblRangeCaption, BorderLayout.EAST);
 
-        JPanel kpiRow = new JPanel(new GridLayout(1, 4, 10, 0));
+        JPanel kpiRow = new JPanel(new GridLayout(1, 5, 10, 0));
         kpiRow.setOpaque(false);
-        kpiRow.add(makeKpiCard("Doanh thu thực nhận (Đã TT)", lblKpiRevenue, CafeTheme.GREEN_FG));
-        kpiRow.add(makeKpiCard("Số hóa đơn đã thanh toán", lblKpiBills, CafeTheme.BLUE_FG));
-        kpiRow.add(makeKpiCard("Theo phương thức thanh toán", lblKpiMethods, CafeTheme.ACCENT_ESPRESSO));
-        kpiRow.add(makeKpiCard("Hoàn tiền / Hủy hóa đơn", lblKpiRefunds, CafeTheme.RED_FG));
+        kpiRow.add(CafeTheme.kpiCard("DOANH THU THỰC THU", lblKpiRevenue, lblKpiRevenueSub, CafeTheme.GREEN_FG));
+        kpiRow.add(CafeTheme.kpiCard("HÓA ĐƠN ĐÃ THANH TOÁN", lblKpiBills, lblKpiBillsSub, CafeTheme.BLUE_FG));
+        kpiRow.add(CafeTheme.kpiCard("GIÁ TRỊ TRUNG BÌNH / HĐ", lblKpiAvg, lblKpiAvgSub, CafeTheme.ACCENT_CARAMEL));
+        kpiRow.add(CafeTheme.kpiCard("ĐÃ GIẢM GIÁ (KHUYẾN MÃI)", lblKpiDiscount, lblKpiDiscountSub, CafeTheme.AMBER_FG));
+        kpiRow.add(CafeTheme.kpiCard("HOÀN TIỀN / HỦY HĐ", lblKpiRefunds, lblKpiRefundsSub, CafeTheme.RED_FG));
 
-        JPanel reportTop = new JPanel(new BorderLayout(0, 8));
-        reportTop.setOpaque(false);
-        reportTop.add(filterBar, BorderLayout.NORTH);
-        reportTop.add(kpiRow, BorderLayout.CENTER);
+        JPanel top = new JPanel(new BorderLayout(0, 12));
+        top.setOpaque(false);
+        top.add(filterBar, BorderLayout.NORTH);
+        top.add(kpiRow, BorderLayout.CENTER);
 
-        topItemsModel = new DefaultTableModel(new Object[]{"Mã món", "Tên món", "SL bán", "Doanh thu"}, 0) {
-            @Override
-            public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable topTable = new JTable(topItemsModel);
-        CafeTheme.styleTable(topTable);
-        JPanel topCard = CafeTheme.createCardPanel();
-        topCard.setLayout(new BorderLayout(0, 6));
-        topCard.add(new JLabel("Top món bán chạy (chỉ tính từ hóa đơn đã thanh toán)"), BorderLayout.NORTH);
-        topCard.add(new JScrollPane(topTable), BorderLayout.CENTER);
+        // Charts row
+        JPanel revenueCard = CafeTheme.createCardPanel();
+        revenueCard.setLayout(new BorderLayout(0, 8));
+        JPanel revHead = new JPanel(new GridLayout(2, 1, 0, 1));
+        revHead.setOpaque(false);
+        revHead.add(lblRevenueChartTitle);
+        revHead.add(lblRevenueChartSub);
+        revenueCard.add(revHead, BorderLayout.NORTH);
+        revenueCard.add(revenueChart, BorderLayout.CENTER);
 
-        cancelledModel = new DefaultTableModel(new Object[]{"Đơn", "Bàn", "Món", "SL", "Lý do hủy", "Người hủy", "Thời gian"}, 0) {
-            @Override
-            public boolean isCellEditable(int r, int c) { return false; }
-        };
+        JPanel methodCard = titled("Phương thức thanh toán", "Cơ cấu doanh thu thực thu", methodChart);
+        methodCard.setPreferredSize(new Dimension(270, 0));
+
+        JPanel chartsRow = new JPanel(new BorderLayout(12, 0));
+        chartsRow.setOpaque(false);
+        chartsRow.add(revenueCard, BorderLayout.CENTER);
+        chartsRow.add(methodCard, BorderLayout.EAST);
+
         JTable cancelTable = new JTable(cancelledModel);
-        CafeTheme.styleTable(cancelTable);
-        JPanel cancelCard = CafeTheme.createCardPanel();
-        cancelCard.setLayout(new BorderLayout(0, 6));
-        cancelCard.add(new JLabel("Món đã hủy và lý do"), BorderLayout.NORTH);
-        cancelCard.add(new JScrollPane(cancelTable), BorderLayout.CENTER);
+        JPanel topItemsCard = titled("Top món bán chạy", "Theo số lượng, chỉ tính hóa đơn đã thanh toán", topItemsChart);
+        JPanel cancelCard = titled("Món đã hủy & lý do", null, scroll(cancelTable));
+        JSplitPane bottomRow = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, topItemsCard, cancelCard);
+        bottomRow.setResizeWeight(0.42);
+        bottomRow.setBorder(null);
+        bottomRow.setOpaque(false);
 
-        JSplitPane reportSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, topCard, cancelCard);
-        reportSplit.setResizeWeight(0.45);
-        reportSplit.setBorder(null);
+        JSplitPane body = new JSplitPane(JSplitPane.VERTICAL_SPLIT, chartsRow, bottomRow);
+        body.setResizeWeight(0.55);
+        body.setBorder(null);
+        body.setOpaque(false);
 
-        reportTab.add(reportTop, BorderLayout.NORTH);
-        reportTab.add(reportSplit, BorderLayout.CENTER);
+        tab.add(top, BorderLayout.NORTH);
+        tab.add(body, BorderLayout.CENTER);
+        return tab;
+    }
 
-        // Tab 2: Menu Management
-        JPanel menuTab = CafeTheme.createCardPanel();
-        menuTab.setLayout(new BorderLayout(0, 8));
-        menuModel = new DefaultTableModel(new Object[]{"Mã", "Danh mục", "Tên món", "Giá hiện hành", "Trạng thái", "Mô tả"}, 0) {
-            @Override
-            public boolean isCellEditable(int r, int c) { return false; }
-        };
-        menuTable = new JTable(menuModel);
-        CafeTheme.styleTable(menuTable);
+    private static java.awt.Component Box(int w) {
+        JPanel p = new JPanel();
+        p.setOpaque(false);
+        p.setPreferredSize(new Dimension(w, 1));
+        return p;
+    }
+
+    private JPanel buildMenuTab() {
         menuTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-
-        JPanel menuBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        JPanel menuBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         menuBtns.setOpaque(false);
-        JButton btnAddMenu = CafeTheme.primaryButton("+ Thêm món mới (RMI)");
+        JButton btnAddMenu = CafeTheme.primaryButton("+ Thêm món mới");
         btnAddMenu.addActionListener(e -> openMenuDialog(null));
-        JButton btnEditMenu = CafeTheme.caramelButton("Sửa món / Đổi giá (RMI)");
+        JButton btnEditMenu = CafeTheme.secondaryButton("Sửa món / Đổi giá");
         btnEditMenu.addActionListener(e -> {
             int row = menuTable.getSelectedRow();
             if (row >= 0 && row < displayedMenuItems.size()) {
                 openMenuDialog(displayedMenuItems.get(row));
             }
         });
-        JButton btnToggleAvail = CafeTheme.secondaryButton("Đổi Còn / Hết món (RMI)");
+        JButton btnToggleAvail = CafeTheme.secondaryButton("Đổi Còn / Hết món");
         btnToggleAvail.addActionListener(e -> handleToggleAvailability());
         menuBtns.add(btnAddMenu);
         menuBtns.add(btnEditMenu);
         menuBtns.add(btnToggleAvail);
 
-        menuTab.add(menuBtns, BorderLayout.NORTH);
-        menuTab.add(new JScrollPane(menuTable), BorderLayout.CENTER);
+        JPanel card = titled("Thực đơn", "Giá mới chỉ áp dụng cho đơn tạo sau khi lưu (đơn cũ giữ nguyên giá đã chốt)", scroll(menuTable));
+        card.add(menuBtns, BorderLayout.SOUTH);
+        return card;
+    }
 
-        // Tab 3: Staff & Multi-Role Management
-        JPanel usersTab = CafeTheme.createCardPanel();
-        usersTab.setLayout(new BorderLayout(0, 8));
-        usersModel = new DefaultTableModel(new Object[]{"Mã NV", "Tên đăng nhập", "Họ tên", "Vai trò (kiêm nhiệm)", "Trạng thái"}, 0) {
-            @Override
-            public boolean isCellEditable(int r, int c) { return false; }
-        };
-        usersTable = new JTable(usersModel);
-        CafeTheme.styleTable(usersTable);
+    private JPanel buildPromoTab() {
+        voucherTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        JPanel vBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        vBtns.setOpaque(false);
+        JButton btnAdd = CafeTheme.primaryButton("+ Tạo mã giảm giá");
+        btnAdd.addActionListener(e -> openVoucherDialog(null));
+        JButton btnEdit = CafeTheme.secondaryButton("Sửa mã");
+        btnEdit.addActionListener(e -> {
+            int row = voucherTable.getSelectedRow();
+            if (row >= 0 && row < displayedVouchers.size()) openVoucherDialog(displayedVouchers.get(row));
+        });
+        JButton btnToggle = CafeTheme.secondaryButton("Bật / Tạm dừng");
+        btnToggle.addActionListener(e -> {
+            int row = voucherTable.getSelectedRow();
+            if (row < 0 || row >= displayedVouchers.size()) return;
+            Voucher v = displayedVouchers.get(row);
+            Voucher next = new Voucher(v.getCode(), v.getName(), v.getType(), v.getValue(),
+                    v.getMaxDiscount(), v.getMinSubtotal(), !v.isActive());
+            callRmi("saveVoucher(" + v.getCode() + ")",
+                    () -> context.getRmiClient().saveVoucher(context.getAuthToken(), next),
+                    saved -> loadAuditViaRmi());
+        });
+        vBtns.add(btnAdd);
+        vBtns.add(btnEdit);
+        vBtns.add(btnToggle);
+        JPanel voucherCard = titled("Mã giảm giá", "Thu ngân chọn mã khi thanh toán · Server kiểm tra điều kiện & trần giảm", scroll(voucherTable));
+        voucherCard.add(vBtns, BorderLayout.SOUTH);
+
+        // Bank form
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
+        GridBagConstraints g = new GridBagConstraints();
+        g.gridx = 0;
+        g.gridy = 0;
+        g.anchor = GridBagConstraints.WEST;
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.weightx = 1;
+        g.insets = new Insets(0, 0, 4, 0);
+        cbBank.setBackground(Color.WHITE);
+        cbBank.setFont(CafeTheme.FONT_BODY);
+        CafeTheme.styleInput(txtAccountNo);
+        CafeTheme.styleInput(txtAccountName);
+        chkVietQrEnabled.setOpaque(false);
+        String[] labels = {"Ngân hàng", "Số tài khoản", "Tên chủ tài khoản (không dấu)"};
+        java.awt.Component[] fields = {cbBank, txtAccountNo, txtAccountName};
+        for (int i = 0; i < labels.length; i++) {
+            form.add(CafeTheme.mutedLabel(labels[i]), g);
+            g.gridy++;
+            g.insets = new Insets(0, 0, 10, 0);
+            form.add(fields[i], g);
+            g.gridy++;
+            g.insets = new Insets(0, 0, 4, 0);
+        }
+        form.add(chkVietQrEnabled, g);
+        g.gridy++;
+        g.insets = new Insets(12, 0, 0, 0);
+        JButton btnSaveBank = CafeTheme.primaryButton("Lưu tài khoản nhận tiền");
+        btnSaveBank.addActionListener(e -> saveBankConfig());
+        form.add(btnSaveBank, g);
+        g.gridy++;
+        g.weighty = 1;
+        JPanel filler = new JPanel();
+        filler.setOpaque(false);
+        form.add(filler, g);
+
+        Runnable refreshPreview = () -> bankPreview.update(readBankForm(), 50000L, "CAFEFLOW B01 DEMO");
+        cbBank.addActionListener(e -> refreshPreview.run());
+        txtAccountNo.getDocument().addDocumentListener(docListener(refreshPreview));
+        txtAccountName.getDocument().addDocumentListener(docListener(refreshPreview));
+        chkVietQrEnabled.addActionListener(e -> refreshPreview.run());
+
+        bankPreview.setPreferredSize(new Dimension(240, 320));
+        JPanel previewWrap = new JPanel(new BorderLayout(0, 6));
+        previewWrap.setOpaque(false);
+        previewWrap.add(bankPreview, BorderLayout.CENTER);
+        previewWrap.add(CafeTheme.mutedLabel("Xem trước: hóa đơn mẫu 50.000 đ"), BorderLayout.SOUTH);
+
+        JPanel bankBody = new JPanel(new BorderLayout(16, 0));
+        bankBody.setOpaque(false);
+        bankBody.add(form, BorderLayout.CENTER);
+        bankBody.add(previewWrap, BorderLayout.EAST);
+        JPanel bankCard = titled("Tài khoản nhận chuyển khoản (VietQR)",
+                "Mã QR chuẩn NAPAS 247 — khách quét bằng mọi app ngân hàng, tự điền số tiền & nội dung", bankBody);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, voucherCard, bankCard);
+        split.setResizeWeight(0.5);
+        split.setBorder(null);
+        split.setOpaque(false);
+        JPanel wrap = new JPanel(new BorderLayout());
+        wrap.setOpaque(false);
+        wrap.add(split, BorderLayout.CENTER);
+        return wrap;
+    }
+
+    private JPanel buildUsersTab() {
         usersTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-
-        JPanel userBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        JPanel userBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         userBtns.setOpaque(false);
-        JButton btnAddUser = CafeTheme.primaryButton("+ Tạo nhân viên (RMI)");
+        JButton btnAddUser = CafeTheme.primaryButton("+ Tạo nhân viên");
         btnAddUser.addActionListener(e -> openUserDialog(null));
-        JButton btnEditUser = CafeTheme.caramelButton("Phân quyền / Sửa NV (RMI)");
+        JButton btnEditUser = CafeTheme.secondaryButton("Phân quyền / Sửa nhân viên");
         btnEditUser.addActionListener(e -> {
             int row = usersTable.getSelectedRow();
             if (row >= 0 && row < displayedUsers.size()) {
@@ -209,51 +388,32 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
         });
         userBtns.add(btnAddUser);
         userBtns.add(btnEditUser);
-
-        usersTab.add(userBtns, BorderLayout.NORTH);
-        usersTab.add(new JScrollPane(usersTable), BorderLayout.CENTER);
-
-        // Tab 4: Audit Log
-        JPanel auditTab = CafeTheme.createCardPanel();
-        auditTab.setLayout(new BorderLayout(0, 8));
-        auditModel = new DefaultTableModel(new Object[]{"Mã", "Thời gian", "Người thực hiện", "Hành động", "Đối tượng", "Chi tiết"}, 0) {
-            @Override
-            public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable auditTable = new JTable(auditModel);
-        CafeTheme.styleTable(auditTable);
-        JButton btnLoadAudit = CafeTheme.primaryButton("Tải nhật ký kiểm toán (RMI)");
-        btnLoadAudit.addActionListener(e -> loadAuditViaRmi());
-        JPanel auditTop = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        auditTop.setOpaque(false);
-        auditTop.add(btnLoadAudit);
-        auditTab.add(auditTop, BorderLayout.NORTH);
-        auditTab.add(new JScrollPane(auditTable), BorderLayout.CENTER);
-
-        subTabs.addTab("Báo cáo doanh thu", reportTab);
-        subTabs.addTab("Quản lý thực đơn", menuTab);
-        subTabs.addTab("Nhân viên & Phân quyền", usersTab);
-        subTabs.addTab("Nhật ký hệ thống (AuditLog)", auditTab);
-
-        add(rmiBanner, BorderLayout.NORTH);
-        add(subTabs, BorderLayout.CENTER);
-
-        onStateUpdated(context.getSnapshot());
-        loadAllViaRmi();
-    }
-
-    private JPanel makeKpiCard(String label, JLabel valueLbl, Color accentColor) {
-        JPanel card = CafeTheme.createCardPanel();
-        card.setLayout(new GridLayout(2, 1, 2, 4));
-        JLabel title = new JLabel(label);
-        title.setFont(CafeTheme.FONT_SMALL);
-        title.setForeground(CafeTheme.TEXT_MUTED);
-        valueLbl.setFont(new java.awt.Font(CafeTheme.FONT_UI_FAMILY, java.awt.Font.BOLD, 16));
-        valueLbl.setForeground(accentColor);
-        card.add(title);
-        card.add(valueLbl);
+        JPanel card = titled("Nhân viên & Phân quyền", "Một nhân viên có thể kiêm nhiều vai trò", scroll(usersTable));
+        card.add(userBtns, BorderLayout.SOUTH);
         return card;
     }
+
+    private JPanel buildAuditTab() {
+        JTable auditTable = new JTable(auditModel);
+        JButton btnLoadAudit = CafeTheme.secondaryButton("Tải lại nhật ký");
+        btnLoadAudit.addActionListener(e -> loadAuditViaRmi());
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        foot.setOpaque(false);
+        foot.add(btnLoadAudit);
+        JPanel card = titled("Nhật ký hệ thống (Audit Log)", "100 thao tác gần nhất", scroll(auditTable));
+        card.add(foot, BorderLayout.SOUTH);
+        return card;
+    }
+
+    private static javax.swing.event.DocumentListener docListener(Runnable r) {
+        return new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { r.run(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { r.run(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { r.run(); }
+        };
+    }
+
+    // ============================== State ==============================
 
     @Override
     public void onStateUpdated(CafeStateSnapshot snapshot) {
@@ -266,14 +426,99 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
                     .filter(c -> c.getId().equals(m.getCategoryId()))
                     .map(MenuCategory::getName).findFirst().orElse(m.getCategoryId());
             menuModel.addRow(new Object[]{
-                    m.getId(),
-                    catName,
-                    m.getName(),
-                    FormatUtil.formatVnd(m.getPrice()),
-                    m.isAvailable() ? "Còn món" : "Hết món",
-                    m.getDescription()
+                    m.getId(), catName, m.getName(), FormatUtil.formatVnd(m.getPrice()),
+                    m.isAvailable() ? "Còn món" : "Hết món", m.getDescription()
             });
         }
+
+        int selVoucher = voucherTable.getSelectedRow();
+        displayedVouchers.clear();
+        displayedVouchers.addAll(snapshot.getVouchers());
+        voucherModel.setRowCount(0);
+        for (Voucher v : displayedVouchers) {
+            String benefit = v.getType() == Voucher.DiscountType.PERCENT
+                    ? v.getValue() + "%" + (v.getMaxDiscount() > 0 ? " (tối đa " + FormatUtil.formatVnd(v.getMaxDiscount()) + ")" : "")
+                    : FormatUtil.formatVnd(v.getValue());
+            voucherModel.addRow(new Object[]{
+                    v.getCode(), v.getName(), benefit,
+                    v.getMinSubtotal() > 0 ? "HĐ từ " + FormatUtil.formatVnd(v.getMinSubtotal()) : "Mọi hóa đơn",
+                    v.isActive() ? "Đang áp dụng" : "Tạm dừng"
+            });
+        }
+        if (selVoucher >= 0 && selVoucher < voucherModel.getRowCount()) {
+            voucherTable.setRowSelectionInterval(selVoucher, selVoucher);
+        }
+
+        if (!bankFormLoaded && snapshot.getBankConfig() != null) {
+            loadBankForm(snapshot.getBankConfig());
+            bankFormLoaded = true;
+        }
+    }
+
+    private void loadBankForm(BankAccountConfig cfg) {
+        for (int i = 0; i < cbBank.getItemCount(); i++) {
+            if (cbBank.getItemAt(i).bin().equals(cfg.getBankBin())) {
+                cbBank.setSelectedIndex(i);
+                break;
+            }
+        }
+        txtAccountNo.setText(cfg.getAccountNumber());
+        txtAccountName.setText(cfg.getAccountName());
+        chkVietQrEnabled.setSelected(cfg.isEnabled());
+        bankPreview.update(readBankForm(), 50000L, "CAFEFLOW B01 DEMO");
+    }
+
+    private BankAccountConfig readBankForm() {
+        BankOption opt = (BankOption) cbBank.getSelectedItem();
+        return new BankAccountConfig(
+                opt == null ? "" : opt.bin(),
+                opt == null ? "" : opt.shortName(),
+                txtAccountNo.getText(),
+                txtAccountName.getText().trim().toUpperCase(),
+                chkVietQrEnabled.isSelected());
+    }
+
+    private void saveBankConfig() {
+        BankAccountConfig cfg = readBankForm();
+        callRmi("saveBankConfig(" + cfg.getBankShortName() + ")",
+                () -> context.getRmiClient().saveBankConfig(context.getAuthToken(), cfg),
+                saved -> {
+                    loadAuditViaRmi();
+                    JOptionPane.showMessageDialog(this,
+                            "Đã lưu tài khoản " + saved.getBankShortName() + " · " + saved.getAccountNumber()
+                                    + "\nMã VietQR mới áp dụng ngay cho thu ngân và trang gọi món của khách.",
+                            "Đã cập nhật VietQR", JOptionPane.INFORMATION_MESSAGE);
+                });
+    }
+
+    /** Gọi RMI ở luồng nền rồi cập nhật giao diện; báo lỗi rõ ràng nếu Server từ chối. */
+    private <T> void callRmi(String label, Callable<T> call, Consumer<T> onOk) {
+        new SwingWorker<T, Void>() {
+            @Override
+            protected T doInBackground() throws Exception {
+                context.logTraffic("RMI-OUT", label);
+                return call.call();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    T res = get();
+                    context.logTraffic("RMI-IN", label + " OK");
+                    if (onOk != null) onOk.accept(res);
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    String msg = cause.getMessage() == null ? cause.toString() : cause.getMessage();
+                    // RemoteException bọc thông điệp dạng "...nested exception is: ...: VALIDATION_ERROR: <nội dung>"
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("[A-Z][A-Z_]{3,}: ").matcher(msg);
+                    int end = -1;
+                    while (m.find()) end = m.end();
+                    JOptionPane.showMessageDialog(ManagerPanel.this,
+                            end >= 0 ? msg.substring(end) : msg,
+                            "Không thực hiện được", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private void loadAllViaRmi() {
@@ -293,112 +538,136 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
                     "Lỗi ngày", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        new SwingWorker<DashboardReport, Void>() {
-            @Override
-            protected DashboardReport doInBackground() throws Exception {
-                context.logTraffic("RMI-OUT", "getDashboardReport(" + from + " -> " + to + ")");
-                return context.getRmiClient().getDashboardReport(context.getAuthToken(), from, to);
-            }
+        callRmi("getDashboardReport(" + from + " -> " + to + ")",
+                () -> context.getRmiClient().getDashboardReport(context.getAuthToken(), from, to),
+                this::renderReport);
+    }
 
-            @Override
-            protected void done() {
-                try {
-                    DashboardReport rep = get();
-                    context.logTraffic("RMI-IN", "DashboardReport: revenue=" + FormatUtil.formatVnd(rep.getTotalRevenue()));
-                    lblKpiRevenue.setText(FormatUtil.formatVnd(rep.getTotalRevenue()));
-                    lblKpiBills.setText(rep.getPaidBillsCount() + " hóa đơn (Đang phục vụ: " + rep.getActiveServingTablesCount() + " bàn)");
-                    lblKpiMethods.setText("TM: " + FormatUtil.formatVnd(rep.getCashRevenue())
-                            + " | CK: " + FormatUtil.formatVnd(rep.getBankTransferRevenue()));
-                    lblKpiRefunds.setText(rep.getRefundedBillsCount() + " đơn (" + FormatUtil.formatVnd(rep.getRefundedAmount()) + ")");
+    private void renderReport(DashboardReport rep) {
+        boolean singleDay = rep.getFromDate().equals(rep.getToDate());
+        lblRangeCaption.setText(singleDay
+                ? "Ngày " + FormatUtil.formatDate(rep.getFromDate())
+                : FormatUtil.formatDate(rep.getFromDate()) + " – " + FormatUtil.formatDate(rep.getToDate()));
 
-                    topItemsModel.setRowCount(0);
-                    for (TopSellingItem item : rep.getTopSellingItems()) {
-                        topItemsModel.addRow(new Object[]{
-                                item.getMenuItemId(),
-                                item.getMenuItemName(),
-                                item.getTotalQuantity(),
-                                FormatUtil.formatVnd(item.getTotalRevenue())
-                        });
-                    }
+        lblKpiRevenue.setText(FormatUtil.formatVnd(rep.getTotalRevenue()));
+        lblKpiRevenueSub.setText("Đang phục vụ: " + rep.getActiveServingTablesCount() + " bàn");
+        lblKpiBills.setText(rep.getPaidBillsCount() + " hóa đơn");
+        lblKpiBillsSub.setText(rep.getDiscountedBillsCount() + " HĐ có ưu đãi");
+        lblKpiAvg.setText(FormatUtil.formatVnd(rep.getAverageBillValue()));
+        lblKpiAvgSub.setText("Thực thu / số hóa đơn");
+        lblKpiDiscount.setText(FormatUtil.formatVnd(rep.getDiscountTotal()));
+        long gross = rep.getTotalRevenue() + rep.getDiscountTotal();
+        lblKpiDiscountSub.setText(gross == 0 ? "0% doanh thu gộp"
+                : String.format("%.1f%% doanh thu gộp", rep.getDiscountTotal() * 100.0 / gross));
+        lblKpiRefunds.setText(FormatUtil.formatVnd(rep.getRefundedAmount()));
+        lblKpiRefundsSub.setText(rep.getRefundedBillsCount() + " hóa đơn bị hoàn");
 
-                    cancelledModel.setRowCount(0);
-                    for (CancelledItemInfo c : rep.getCancelledItems()) {
-                        cancelledModel.addRow(new Object[]{
-                                c.getOrderId(),
-                                c.getTableName(),
-                                c.getItemName(),
-                                c.getQuantity(),
-                                c.getReason(),
-                                c.getCancelledBy(),
-                                FormatUtil.formatDateTime(c.getTimestamp())
-                        });
-                    }
-                } catch (Exception ex) {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    JOptionPane.showMessageDialog(ManagerPanel.this,
-                            "Lỗi gọi Java RMI: " + cause.getMessage(), "RMI Error", JOptionPane.ERROR_MESSAGE);
+        if (singleDay) {
+            long[] hourly = rep.getHourlyRevenue();
+            int[] bills = rep.getHourlyBills();
+            int startH = 6;
+            int endH = 23;
+            for (int h = 0; h < 24; h++) {
+                if (hourly[h] > 0) {
+                    startH = Math.min(startH, h);
+                    endH = Math.max(endH, h);
                 }
             }
-        }.execute();
+            int n = endH - startH + 1;
+            String[] labels = new String[n];
+            long[] values = new long[n];
+            String[] tips = new String[n];
+            int peak = -1;
+            long peakVal = 0;
+            for (int i = 0; i < n; i++) {
+                int h = startH + i;
+                labels[i] = h + "h";
+                values[i] = hourly[h];
+                tips[i] = String.format("%02d:00–%02d:59 · %s · %d HĐ", h, h, FormatUtil.formatVnd(hourly[h]), bills[h]);
+                if (hourly[h] > peakVal) {
+                    peakVal = hourly[h];
+                    peak = i;
+                }
+            }
+            revenueChart.setData(labels, values, tips, peak);
+            lblRevenueChartTitle.setText("Doanh thu theo khung giờ");
+            lblRevenueChartSub.setText(peak >= 0
+                    ? "Giờ cao điểm: " + labels[peak] + " (" + FormatUtil.formatVnd(peakVal) + ")"
+                    : "Chưa có hóa đơn nào được thanh toán trong ngày");
+        } else {
+            List<DailyRevenue> days = rep.getDailyRevenue();
+            int n = days.size();
+            String[] labels = new String[n];
+            long[] values = new long[n];
+            String[] tips = new String[n];
+            int best = -1;
+            long bestVal = 0;
+            for (int i = 0; i < n; i++) {
+                DailyRevenue d = days.get(i);
+                labels[i] = String.format("%02d/%02d", d.getDate().getDayOfMonth(), d.getDate().getMonthValue());
+                values[i] = d.getRevenue();
+                tips[i] = FormatUtil.formatDate(d.getDate()) + " · " + FormatUtil.formatVnd(d.getRevenue()) + " · " + d.getBills() + " HĐ";
+                if (d.getRevenue() > bestVal) {
+                    bestVal = d.getRevenue();
+                    best = i;
+                }
+            }
+            revenueChart.setData(labels, values, tips, best);
+            lblRevenueChartTitle.setText("Doanh thu theo ngày");
+            lblRevenueChartSub.setText(best >= 0
+                    ? "Ngày cao nhất: " + labels[best] + " (" + FormatUtil.formatVnd(bestVal) + ")"
+                    : "Chưa có doanh thu trong khoảng thời gian này");
+        }
+
+        methodChart.setData("Thực thu",
+                new String[]{"Tiền mặt", "Chuyển khoản"},
+                new long[]{rep.getCashRevenue(), rep.getBankTransferRevenue()},
+                new Color[]{CafeTheme.ACCENT_CARAMEL, new Color(0, 92, 168)});
+
+        List<String> names = new ArrayList<>();
+        List<Long> qty = new ArrayList<>();
+        List<String> caps = new ArrayList<>();
+        for (TopSellingItem item : rep.getTopSellingItems()) {
+            if (names.size() >= 6) break;
+            names.add(item.getMenuItemName());
+            qty.add((long) item.getTotalQuantity());
+            caps.add(item.getTotalQuantity() + " ly · " + FormatUtil.formatVndShort(item.getTotalRevenue()));
+        }
+        topItemsChart.setData(names, qty, caps);
+
+        cancelledModel.setRowCount(0);
+        for (CancelledItemInfo c : rep.getCancelledItems()) {
+            cancelledModel.addRow(new Object[]{
+                    c.getOrderId(), c.getTableName(), c.getItemName(), c.getQuantity(),
+                    c.getReason(), c.getCancelledBy(), FormatUtil.formatDateTime(c.getTimestamp())
+            });
+        }
     }
 
     private void loadUsersViaRmi() {
-        new SwingWorker<List<UserAccount>, Void>() {
-            @Override
-            protected List<UserAccount> doInBackground() throws Exception {
-                context.logTraffic("RMI-OUT", "listUsers()");
-                return context.getRmiClient().listUsers(context.getAuthToken());
+        callRmi("listUsers()", () -> context.getRmiClient().listUsers(context.getAuthToken()), users -> {
+            displayedUsers.clear();
+            displayedUsers.addAll(users);
+            usersModel.setRowCount(0);
+            for (UserAccount u : users) {
+                usersModel.addRow(new Object[]{
+                        u.getId(), u.getUsername(), u.getFullName(), u.getRolesLabel(),
+                        u.isActive() ? "Hoạt động" : "Đã khóa"
+                });
             }
-
-            @Override
-            protected void done() {
-                try {
-                    List<UserAccount> users = get();
-                    displayedUsers.clear();
-                    displayedUsers.addAll(users);
-                    usersModel.setRowCount(0);
-                    for (UserAccount u : users) {
-                        usersModel.addRow(new Object[]{
-                                u.getId(),
-                                u.getUsername(),
-                                u.getFullName(),
-                                u.getRolesLabel(),
-                                u.isActive() ? "Hoạt động" : "Đã khóa"
-                        });
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        }.execute();
+        });
     }
 
     private void loadAuditViaRmi() {
-        new SwingWorker<List<AuditLogEntry>, Void>() {
-            @Override
-            protected List<AuditLogEntry> doInBackground() throws Exception {
-                context.logTraffic("RMI-OUT", "getAuditLogs(100)");
-                return context.getRmiClient().getAuditLogs(context.getAuthToken(), 100);
+        callRmi("getAuditLogs(100)", () -> context.getRmiClient().getAuditLogs(context.getAuthToken(), 100), logs -> {
+            auditModel.setRowCount(0);
+            for (AuditLogEntry e : logs) {
+                auditModel.addRow(new Object[]{
+                        e.getId(), FormatUtil.formatDateTime(e.getTimestamp()), e.getActorName(),
+                        e.getAction(), e.getTarget(), e.getDetail()
+                });
             }
-
-            @Override
-            protected void done() {
-                try {
-                    List<AuditLogEntry> logs = get();
-                    auditModel.setRowCount(0);
-                    for (AuditLogEntry e : logs) {
-                        auditModel.addRow(new Object[]{
-                                e.getId(),
-                                FormatUtil.formatDateTime(e.getTimestamp()),
-                                e.getActorName(),
-                                e.getAction(),
-                                e.getTarget(),
-                                e.getDetail()
-                        });
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        }.execute();
+        });
     }
 
     private void handleToggleAvailability() {
@@ -410,43 +679,95 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
         }
         MenuItem item = displayedMenuItems.get(row);
         boolean nextState = !item.isAvailable();
-        new SwingWorker<MenuItem, Void>() {
-            @Override
-            protected MenuItem doInBackground() throws Exception {
-                context.logTraffic("RMI-OUT", "toggleMenuAvailability(" + item.getName() + " -> " + nextState + ")");
-                return context.getRmiClient().toggleMenuAvailability(context.getAuthToken(), item.getId(), nextState);
-            }
+        callRmi("toggleMenuAvailability(" + item.getName() + " -> " + nextState + ")",
+                () -> context.getRmiClient().toggleMenuAvailability(context.getAuthToken(), item.getId(), nextState),
+                res -> loadAuditViaRmi());
+    }
 
-            @Override
-            protected void done() {
-                try {
-                    get();
-                    loadAuditViaRmi();
-                } catch (Exception ex) {
-                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    JOptionPane.showMessageDialog(ManagerPanel.this, "Lỗi RMI: " + cause.getMessage(),
-                            "Lỗi", JOptionPane.ERROR_MESSAGE);
-                }
+    // ============================== Dialogs ==============================
+
+    private JDialog newDialog(String title, int w, int h) {
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(w, h);
+        dlg.setLocationRelativeTo(this);
+        return dlg;
+    }
+
+    private static JPanel formGrid(String[] labels, java.awt.Component[] fields) {
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setBorder(BorderFactory.createEmptyBorder(18, 20, 8, 20));
+        GridBagConstraints g = new GridBagConstraints();
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.insets = new Insets(0, 0, 10, 12);
+        for (int i = 0; i < labels.length; i++) {
+            g.gridx = 0;
+            g.gridy = i;
+            g.weightx = 0;
+            form.add(CafeTheme.mutedLabel(labels[i]), g);
+            g.gridx = 1;
+            g.weightx = 1;
+            if (fields[i] instanceof JTextField tf) CafeTheme.styleInput(tf);
+            form.add(fields[i], g);
+        }
+        return form;
+    }
+
+    private static JPanel dialogShell(JPanel form, JButton primary) {
+        JPanel wrap = new JPanel(new BorderLayout(8, 8));
+        wrap.add(form, BorderLayout.CENTER);
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        foot.setBorder(BorderFactory.createEmptyBorder(0, 20, 14, 20));
+        foot.add(primary);
+        wrap.add(foot, BorderLayout.SOUTH);
+        return wrap;
+    }
+
+    private void openVoucherDialog(Voucher existing) {
+        JDialog dlg = newDialog(existing == null ? "Tạo mã giảm giá" : "Sửa mã " + existing.getCode(), 470, 400);
+        JTextField txtCode = new JTextField(existing == null ? "" : existing.getCode());
+        txtCode.setEditable(existing == null);
+        JTextField txtName = new JTextField(existing == null ? "" : existing.getName());
+        JComboBox<Voucher.DiscountType> cbType = new JComboBox<>(Voucher.DiscountType.values());
+        cbType.setSelectedItem(existing == null ? Voucher.DiscountType.PERCENT : existing.getType());
+        JTextField txtValue = new JTextField(existing == null ? "10" : String.valueOf(existing.getValue()));
+        JTextField txtMax = new JTextField(existing == null ? "30000" : String.valueOf(existing.getMaxDiscount()));
+        JTextField txtMin = new JTextField(existing == null ? "0" : String.valueOf(existing.getMinSubtotal()));
+        JCheckBox chkActive = new JCheckBox("Đang áp dụng", existing == null || existing.isActive());
+        JPanel form = formGrid(
+                new String[]{"Mã (VD: GIAM10)", "Tên chương trình", "Kiểu giảm", "Giá trị (% hoặc đ)", "Giảm tối đa (đ, 0 = không giới hạn)", "Hóa đơn tối thiểu (đ)", "Trạng thái"},
+                new java.awt.Component[]{txtCode, txtName, cbType, txtValue, txtMax, txtMin, chkActive});
+        JButton btnSave = CafeTheme.primaryButton("Lưu mã giảm giá");
+        btnSave.addActionListener(e -> {
+            Voucher v;
+            try {
+                v = new Voucher(txtCode.getText(), txtName.getText(), (Voucher.DiscountType) cbType.getSelectedItem(),
+                        Long.parseLong(txtValue.getText().trim()),
+                        Long.parseLong(txtMax.getText().trim().isEmpty() ? "0" : txtMax.getText().trim()),
+                        Long.parseLong(txtMin.getText().trim().isEmpty() ? "0" : txtMin.getText().trim()),
+                        chkActive.isSelected());
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(dlg, "Giá trị / số tiền phải là số nguyên.");
+                return;
             }
-        }.execute();
+            dlg.dispose();
+            callRmi("saveVoucher(" + v.getCode() + ")",
+                    () -> context.getRmiClient().saveVoucher(context.getAuthToken(), v),
+                    saved -> loadAuditViaRmi());
+        });
+        dlg.setContentPane(dialogShell(form, btnSave));
+        dlg.setVisible(true);
     }
 
     private void openMenuDialog(MenuItem existing) {
         CafeStateSnapshot snap = context.getSnapshot();
         if (snap == null) return;
-
-        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
-                existing == null ? "Thêm món mới (RMI)" : "Cập nhật món: " + existing.getName(),
-                java.awt.Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(420, 320);
-        dlg.setLocationRelativeTo(this);
+        JDialog dlg = newDialog(existing == null ? "Thêm món mới" : "Cập nhật món: " + existing.getName(), 460, 330);
 
         JComboBox<MenuCategory> cbCat = new JComboBox<>(snap.getCategories().toArray(new MenuCategory[0]));
         JTextField txtName = new JTextField(existing == null ? "" : existing.getName());
         JTextField txtPrice = new JTextField(existing == null ? "35000" : String.valueOf(existing.getPrice()));
         JTextField txtDesc = new JTextField(existing == null ? "" : existing.getDescription());
         JCheckBox chkAvail = new JCheckBox("Còn món", existing == null || existing.isAvailable());
-
         if (existing != null) {
             for (int i = 0; i < cbCat.getItemCount(); i++) {
                 if (cbCat.getItemAt(i).getId().equals(existing.getCategoryId())) {
@@ -455,21 +776,9 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
                 }
             }
         }
-
-        JPanel form = new JPanel(new GridLayout(5, 2, 8, 8));
-        CafeTheme.addPadding(form, 14, 14, 14, 14);
-        form.add(new JLabel("Danh mục:"));
-        form.add(cbCat);
-        form.add(new JLabel("Tên món:"));
-        form.add(txtName);
-        form.add(new JLabel("Giá (VNĐ):"));
-        form.add(txtPrice);
-        form.add(new JLabel("Mô tả:"));
-        form.add(txtDesc);
-        form.add(new JLabel("Trạng thái:"));
-        form.add(chkAvail);
-
-        JButton btnSave = CafeTheme.primaryButton("Lưu qua Java RMI");
+        JPanel form = formGrid(new String[]{"Danh mục", "Tên món", "Giá (VNĐ)", "Mô tả", "Trạng thái"},
+                new java.awt.Component[]{cbCat, txtName, txtPrice, txtDesc, chkAvail});
+        JButton btnSave = CafeTheme.primaryButton("Lưu món");
         btnSave.addActionListener(e -> {
             long price;
             try {
@@ -488,82 +797,44 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
                     chkAvail.isSelected(),
                     existing == null ? List.of() : existing.getOptionGroups());
             dlg.dispose();
-            new SwingWorker<MenuItem, Void>() {
-                @Override
-                protected MenuItem doInBackground() throws Exception {
-                    context.logTraffic("RMI-OUT", "saveMenuItem(" + req.name + ")");
-                    return context.getRmiClient().saveMenuItem(context.getAuthToken(), req);
-                }
-
-                @Override
-                protected void done() {
-                    try {
-                        get();
-                        loadAuditViaRmi();
-                    } catch (Exception ex) {
-                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                        JOptionPane.showMessageDialog(ManagerPanel.this, "Lỗi RMI: " + cause.getMessage(),
-                                "Lỗi", JOptionPane.ERROR_MESSAGE);
-                    }
-                }
-            }.execute();
+            callRmi("saveMenuItem(" + req.name + ")",
+                    () -> context.getRmiClient().saveMenuItem(context.getAuthToken(), req),
+                    saved -> loadAuditViaRmi());
         });
-
-        JPanel wrap = new JPanel(new BorderLayout(8, 8));
-        wrap.add(form, BorderLayout.CENTER);
-        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        foot.setBorder(BorderFactory.createEmptyBorder(0, 14, 10, 14));
-        foot.add(btnSave);
-        wrap.add(foot, BorderLayout.SOUTH);
-        dlg.setContentPane(wrap);
+        dlg.setContentPane(dialogShell(form, btnSave));
         dlg.setVisible(true);
     }
 
     private void openUserDialog(UserAccount existing) {
-        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this),
-                existing == null ? "Tạo nhân viên mới (RMI)" : "Phân quyền: " + existing.getUsername(),
-                java.awt.Dialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(430, 360);
-        dlg.setLocationRelativeTo(this);
+        JDialog dlg = newDialog(existing == null ? "Tạo nhân viên mới" : "Phân quyền: " + existing.getUsername(), 480, 380);
 
         JTextField txtUser = new JTextField(existing == null ? "" : existing.getUsername());
         txtUser.setEditable(existing == null);
         JTextField txtFull = new JTextField(existing == null ? "" : existing.getFullName());
         JPasswordField txtPass = new JPasswordField();
+        CafeTheme.styleInput(txtPass);
         JCheckBox chkActive = new JCheckBox("Tài khoản đang hoạt động", existing == null || existing.isActive());
 
         JCheckBox cbWaiter = new JCheckBox("Phục vụ", existing != null && existing.hasRole(Role.WAITER));
         JCheckBox cbBarista = new JCheckBox("Pha chế", existing != null && existing.hasRole(Role.BARISTA));
         JCheckBox cbCashier = new JCheckBox("Thu ngân", existing != null && existing.hasRole(Role.CASHIER));
         JCheckBox cbManager = new JCheckBox("Quản lý", existing != null && existing.hasRole(Role.MANAGER));
-
         JPanel rolesBox = new JPanel(new GridLayout(2, 2));
         rolesBox.add(cbWaiter);
         rolesBox.add(cbBarista);
         rolesBox.add(cbCashier);
         rolesBox.add(cbManager);
 
-        JPanel form = new JPanel(new GridLayout(5, 2, 8, 8));
-        CafeTheme.addPadding(form, 14, 14, 10, 14);
-        form.add(new JLabel("Tên đăng nhập:"));
-        form.add(txtUser);
-        form.add(new JLabel("Họ và tên:"));
-        form.add(txtFull);
-        form.add(new JLabel(existing == null ? "Mật khẩu:" : "Mật khẩu mới (để trống nếu giữ cũ):"));
-        form.add(txtPass);
-        form.add(new JLabel("Vai trò (có thể kiêm nhiệm):"));
-        form.add(rolesBox);
-        form.add(new JLabel("Trạng thái:"));
-        form.add(chkActive);
-
-        JButton btnSave = CafeTheme.primaryButton("Lưu nhân viên qua Java RMI");
+        JPanel form = formGrid(
+                new String[]{"Tên đăng nhập", "Họ và tên", existing == null ? "Mật khẩu" : "Mật khẩu mới (để trống = giữ)", "Vai trò", "Trạng thái"},
+                new java.awt.Component[]{txtUser, txtFull, txtPass, rolesBox, chkActive});
+        JButton btnSave = CafeTheme.primaryButton("Lưu nhân viên");
         btnSave.addActionListener(e -> {
             EnumSet<Role> roles = EnumSet.noneOf(Role.class);
             if (cbWaiter.isSelected()) roles.add(Role.WAITER);
             if (cbBarista.isSelected()) roles.add(Role.BARISTA);
             if (cbCashier.isSelected()) roles.add(Role.CASHIER);
             if (cbManager.isSelected()) roles.add(Role.MANAGER);
-
             SaveUserRequest req = new SaveUserRequest(
                     existing == null ? null : existing.getId(),
                     txtUser.getText().trim(),
@@ -572,35 +843,14 @@ public class ManagerPanel extends JPanel implements ClientContext.StateObserver 
                     roles,
                     chkActive.isSelected());
             dlg.dispose();
-            new SwingWorker<UserAccount, Void>() {
-                @Override
-                protected UserAccount doInBackground() throws Exception {
-                    context.logTraffic("RMI-OUT", "saveUser(" + req.username + ")");
-                    return context.getRmiClient().saveUser(context.getAuthToken(), req);
-                }
-
-                @Override
-                protected void done() {
-                    try {
-                        get();
+            callRmi("saveUser(" + req.username + ")",
+                    () -> context.getRmiClient().saveUser(context.getAuthToken(), req),
+                    saved -> {
                         loadUsersViaRmi();
                         loadAuditViaRmi();
-                    } catch (Exception ex) {
-                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                        JOptionPane.showMessageDialog(ManagerPanel.this, "Lỗi RMI: " + cause.getMessage(),
-                                "Lỗi", JOptionPane.ERROR_MESSAGE);
-                    }
-                }
-            }.execute();
+                    });
         });
-
-        JPanel wrap = new JPanel(new BorderLayout(8, 8));
-        wrap.add(form, BorderLayout.CENTER);
-        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        foot.setBorder(BorderFactory.createEmptyBorder(0, 14, 10, 14));
-        foot.add(btnSave);
-        wrap.add(foot, BorderLayout.SOUTH);
-        dlg.setContentPane(wrap);
+        dlg.setContentPane(dialogShell(form, btnSave));
         dlg.setVisible(true);
     }
 }

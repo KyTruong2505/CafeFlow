@@ -96,6 +96,38 @@ public class DashboardReport implements Serializable {
         }
     }
 
+    public static class DailyRevenue implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private final LocalDate date;
+        private final long revenue;
+        private final int bills;
+
+        public DailyRevenue(LocalDate date, long revenue, int bills) {
+            this.date = date;
+            this.revenue = revenue;
+            this.bills = bills;
+        }
+
+        public LocalDate getDate() {
+            return date;
+        }
+
+        public long getRevenue() {
+            return revenue;
+        }
+
+        public int getBills() {
+            return bills;
+        }
+    }
+
+    private long discountTotal;
+    private int discountedBillsCount;
+    private List<DailyRevenue> dailyRevenue;
+    private long[] hourlyRevenue;
+    private int[] hourlyBills;
+
     private final LocalDate fromDate;
     private final LocalDate toDate;
     private final long totalRevenue;
@@ -131,6 +163,45 @@ public class DashboardReport implements Serializable {
         this.activeServingTablesCount = activeServingTablesCount;
         this.topSellingItems = topSellingItems;
         this.cancelledItems = cancelledItems;
+    }
+
+    public DashboardReport withTrends(
+            long discountTotal,
+            int discountedBillsCount,
+            List<DailyRevenue> dailyRevenue,
+            long[] hourlyRevenue,
+            int[] hourlyBills) {
+        this.discountTotal = discountTotal;
+        this.discountedBillsCount = discountedBillsCount;
+        this.dailyRevenue = dailyRevenue;
+        this.hourlyRevenue = hourlyRevenue;
+        this.hourlyBills = hourlyBills;
+        return this;
+    }
+
+    public long getDiscountTotal() {
+        return discountTotal;
+    }
+
+    public int getDiscountedBillsCount() {
+        return discountedBillsCount;
+    }
+
+    public List<DailyRevenue> getDailyRevenue() {
+        return dailyRevenue == null ? List.of() : dailyRevenue;
+    }
+
+    /** 24 phần tử: doanh thu theo khung giờ 0h..23h trong khoảng báo cáo. */
+    public long[] getHourlyRevenue() {
+        return hourlyRevenue == null ? new long[24] : hourlyRevenue.clone();
+    }
+
+    public int[] getHourlyBills() {
+        return hourlyBills == null ? new int[24] : hourlyBills.clone();
+    }
+
+    public long getAverageBillValue() {
+        return paidBillsCount == 0 ? 0L : totalRevenue / paidBillsCount;
     }
 
     public LocalDate getFromDate() {

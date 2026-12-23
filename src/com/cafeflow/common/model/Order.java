@@ -75,6 +75,14 @@ public class Order implements Serializable {
         return createdAt;
     }
 
+    /** Dùng khi chuyển / gộp bàn: gắn đơn sang phiên & bàn mới. */
+    public void relocate(String newSessionId, String newTableId, String newTableName, int newRoundNumber) {
+        this.sessionId = newSessionId;
+        this.tableId = newTableId;
+        this.tableName = newTableName;
+        this.roundNumber = newRoundNumber;
+    }
+
     public List<OrderItem> getItems() {
         return items;
     }

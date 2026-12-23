@@ -21,6 +21,10 @@ public class Payment implements Serializable {
     private String refundReason;
     private String refundedBy;
     private long refundedAt;
+    private long subtotalAmount;
+    private long discountAmount;
+    private String voucherCode;
+    private String discountLabel;
 
     public Payment(
             String id,
@@ -131,6 +135,30 @@ public class Payment implements Serializable {
         this.refundedAt = refundedAt;
     }
 
+    /** Tạm tính trước giảm giá (hóa đơn cũ chưa có trường này: = tổng + giảm). */
+    public long getSubtotalAmount() {
+        return subtotalAmount > 0 ? subtotalAmount : totalAmount + discountAmount;
+    }
+
+    public long getDiscountAmount() {
+        return discountAmount;
+    }
+
+    public String getVoucherCode() {
+        return voucherCode;
+    }
+
+    public String getDiscountLabel() {
+        return discountLabel == null ? "" : discountLabel;
+    }
+
+    public void applyDiscountBreakdown(long subtotal, long discount, String voucherCode, String discountLabel) {
+        this.subtotalAmount = subtotal;
+        this.discountAmount = discount;
+        this.voucherCode = voucherCode;
+        this.discountLabel = discountLabel;
+    }
+
     public Payment deepCopy() {
         Payment copy = new Payment(
                 id,
@@ -149,6 +177,10 @@ public class Payment implements Serializable {
         copy.refundReason = refundReason;
         copy.refundedBy = refundedBy;
         copy.refundedAt = refundedAt;
+        copy.subtotalAmount = subtotalAmount;
+        copy.discountAmount = discountAmount;
+        copy.voucherCode = voucherCode;
+        copy.discountLabel = discountLabel;
         return copy;
     }
 }
