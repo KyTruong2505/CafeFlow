@@ -11,6 +11,26 @@
 
 ---
 
+## 0. Diễn giải mô hình bằng lời (đọc 60 giây là hiểu ngay)
+
+Hãy hình dung **CaféFlow giống một quán cà phê ngoài đời thật**:
+
+- **Laptop chạy Server (`CafeServerApp`)** đóng vai **quầy điều phối trung tâm**. Bên trong chỉ có duy nhất một cuốn sổ gốc là `CafeStore` (ghi bàn nào có khách, món nào đang pha, hóa đơn nào đã thu) và két lưu trữ `data/cafeflow.dat`. Nhờ khóa `synchronized`, dù nhiều khách và nhân viên cùng thao tác một lúc thì từng yêu cầu vẫn được xử lý tuần tự, không ghi đè mất đơn của nhau.
+- **4 giao thức = 4 đường dây liên lạc tách bạch:**
+  1. **`HTTP/1.1 :8080` (như phiếu gọi món trên trình duyệt):** Khách quét QR hoặc nhân viên mở `/staff` gửi 1 yêu cầu ngắn, Server trả lời xong là ngắt kết nối cho gọn nhẹ — không cần cài app.
+  2. **`TCP Socket :8888` (như bộ đàm mở sẵn 2 chiều):** Giữ kết nối liên tục với App Desktop (Phục vụ, Pha chế, Thu ngân, Kiosk) nên có đơn mới hay món làm xong là báo ngay lập tức.
+  3. **`UDP Multicast :9876` (như loa phát thanh trong Wi-Fi quán):** Cứ mỗi giây Server tự đọc địa chỉ IP và cổng của mình để máy mới bật tự dò thấy Server, không cần gõ IP thủ công.
+  4. **`Java RMI :1099` (như cổng làm việc riêng của chủ quán):** Cho phép máy Quản lý gọi thẳng các hàm lấy biểu đồ doanh thu, sửa giá món, tạo mã giảm giá và đổi tài khoản VietQR từ xa.
+- **3 chốt bảo vệ dễ nhớ nhất:**
+  - **Khóa QR 1 thiết bị:** giống *chìa khóa bàn tạm thời* — ai quét trước cầm chìa; máy khác quét trùng bị chặn `HTTP 409`. Chưa đặt món mà bỏ đi quá 5 phút tự nhả chìa; đã đặt giữ đến lúc thanh toán xong.
+  - **Chống tạo đơn trùng (`Idempotency`):** giống *số thứ tự trên phiếu* — rớt Wi-Fi gửi lại đúng số phiếu cũ thì Server trả lại kết quả cũ, không tạo đơn thứ 2.
+  - **Chốt giá & lưu an toàn:** giá món lưu cứng ngay lúc đặt để sau này tăng giá không sai hóa đơn cũ; ghi ra tệp tạm `.tmp` rồi mới tráo nguyên tử (`ATOMIC_MOVE`) vào sổ chính để mất điện không hỏng dữ liệu.
+
+> **Đoạn nói mẫu 45 giây khi trình bày trước GVHD Nguyễn Văn Cẩn:**  
+> *“Thưa thầy, CaféFlow dùng một laptop làm máy chủ trung tâm theo mô hình Client–Server đa tuyến bằng Java 21 SE thuần. Toàn bộ 4 giao thức trong giáo trình đều có vai trò rõ ràng: khách quét mã QR và nhân viên dùng Web POS đi qua HTTP/1.1 tự viết trên cổng 8080; các máy Desktop giữ kết nối TCP Socket cổng 8888 để nhận đơn và đẩy trạng thái tức thời; UDP Multicast cổng 9876 giúp các máy tự tìm Server trong mạng Wi-Fi LAN; còn phân hệ Quản lý dùng Java RMI cổng 1099 để lấy báo cáo doanh thu và cấu hình thực đơn, voucher, VietQR. Tất cả đều đi chung vào lõi đồng bộ CafeStore và lưu nguyên tử xuống file cafeflow.dat.”*
+
+---
+
 ## 1. Tổng hợp kiến thức giáo trình Lập trình Mạng đã áp dụng
 
 Toàn bộ phần mạng bám sát **Bài 1 → Bài 9** giáo trình *Lập trình Mạng* (TS. Văn Thiên Hoàng — HUTECH, 2021):

@@ -221,6 +221,128 @@
   .b-rmi  { background: var(--rmi-soft); color: var(--rmi); }
   .b-core { background: #e3ebe6; color: var(--forest); }
 
+  /* Interactive Protocol Flow Walkthrough Card */
+  .proto-story {
+    display: none;
+    margin-top: 12px;
+    border-radius: 10px;
+    border: 1.5px solid var(--line);
+    background: #ffffff;
+    padding: 16px 18px;
+  }
+  .proto-story.open { display: block; animation: storyReveal 0.18s ease-out; }
+  @keyframes storyReveal { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  .proto-story[data-tone="http"] { border-color: #dfaa92; background: #fffaf8; }
+  .proto-story[data-tone="tcp"]  { border-color: #96cdb6; background: #f7fcfa; }
+  .proto-story[data-tone="udp"]  { border-color: #e0c182; background: #fffcf5; }
+  .proto-story[data-tone="rmi"]  { border-color: #adbce9; background: #f8faff; }
+  .ps-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .ps-head h4 { margin: 0; font-size: 15.5px; color: var(--forest); }
+  .ps-close {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+  .ps-analogy {
+    margin: 0 0 12px;
+    font-size: 13.8px;
+    color: var(--ink);
+    line-height: 1.55;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: rgba(15, 42, 32, 0.045);
+  }
+  .ps-steps {
+    list-style: none;
+    margin: 0 0 12px;
+    padding: 0;
+    display: grid;
+    gap: 7px;
+  }
+  .ps-steps li {
+    display: grid;
+    grid-template-columns: 26px 1fr;
+    gap: 10px;
+    align-items: start;
+    font-size: 13.4px;
+    line-height: 1.52;
+    color: var(--ink);
+  }
+  .ps-num {
+    width: 24px; height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    margin-top: 1px;
+  }
+  .proto-story[data-tone="http"] .ps-num { background: var(--http); }
+  .proto-story[data-tone="tcp"]  .ps-num { background: var(--tcp); }
+  .proto-story[data-tone="udp"]  .ps-num { background: var(--udp); }
+  .proto-story[data-tone="rmi"]  .ps-num { background: var(--rmi); }
+  .ps-pitch {
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px dashed var(--line);
+    font-size: 13px;
+    color: var(--forest);
+    line-height: 1.52;
+  }
+  .ps-pitch strong { color: var(--ink); }
+  @media (prefers-reduced-motion: reduce) {
+    .proto-story.open { animation: none; }
+  }
+
+  /* Plain-language story card */
+  .story-box {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 22px;
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  .story-lead { margin: 0 0 10px; font-size: 14.5px; color: var(--ink); line-height: 1.62; }
+  .analogy-list { display: grid; gap: 8px; margin-top: 10px; }
+  .analogy-row {
+    display: grid;
+    grid-template-columns: 132px 1fr;
+    gap: 10px;
+    align-items: baseline;
+    font-size: 13.3px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #f7f9f7;
+    border: 1px solid #e4ebe6;
+  }
+  .analogy-row strong { color: var(--forest); }
+  .speech-box {
+    background: #f0f4f1;
+    border: 1px solid #cdd8d1;
+    border-radius: 10px;
+    padding: 15px 16px;
+  }
+  .speech-box h3 { margin: 0 0 8px; font-size: 14.5px; color: var(--forest); }
+  .speech-box p { margin: 0 0 10px; font-size: 13.3px; color: var(--ink); line-height: 1.62; font-style: italic; }
+  .guard-list { display: grid; gap: 6px; margin-top: 8px; padding-top: 10px; border-top: 1px solid #cdd8d1; font-size: 12.8px; color: var(--ink); }
+  .guard-list div strong { color: var(--forest); }
+
   /* Step-by-step Scenarios */
   .scenario-card {
     background: var(--surface);
@@ -403,7 +525,7 @@
     .hero h1 { font-size: 19px; margin-bottom: 1px; }
     .hero p { font-size: 10px; }
     .meta-box { font-size: 9.6px; line-height: 1.32; }
-    .nav-bar, .pill-row, .step-controls, .toolbar { display: none !important; }
+    .nav-bar, .pill-row, .step-controls, .toolbar, .proto-story { display: none !important; }
     .flow-dash { stroke-dasharray: none !important; animation: none !important; }
     .container { max-width: none; padding: 0; }
     section { margin-bottom: 6px; }
@@ -431,6 +553,14 @@
     .proto-col h3 { font-size: 12.5px; }
     .proto-col dl { font-size: 9.6px; margin-top: 4px; line-height: 1.32; }
     .proto-col dt { font-size: 8.8px; margin-top: 4px; }
+    .story-box { grid-template-columns: 1.3fr 1fr !important; padding: 11px 13px; gap: 12px; break-inside: avoid; }
+    .story-lead { font-size: 10px; line-height: 1.45; margin-bottom: 6px; }
+    .analogy-list { gap: 4px; margin-top: 5px; }
+    .analogy-row { font-size: 9.4px; padding: 4px 7px; grid-template-columns: 105px 1fr; }
+    .speech-box { padding: 9px 11px; }
+    .speech-box h3 { font-size: 11px; margin-bottom: 4px; }
+    .speech-box p { font-size: 9.4px; line-height: 1.45; margin-bottom: 6px; }
+    .guard-list { font-size: 9.2px; gap: 3px; padding-top: 6px; margin-top: 5px; }
     .two-col { grid-template-columns: 1fr 1fr !important; gap: 8px; }
     #trang-thai { margin-top: 10px !important; }
     #trang-thai .panel { padding: 8px 10px; }
@@ -457,6 +587,7 @@
   }
 
   @media (max-width: 980px) {
+    .story-box { grid-template-columns: 1fr; }
     .proto-grid { grid-template-columns: repeat(2, 1fr); }
     .two-col { grid-template-columns: 1fr; }
     .inspector { grid-template-columns: 1fr; }
@@ -489,6 +620,7 @@
   <div class="nav-inner">
     <div class="nav-links">
       <a href="#ban-do">Bản đồ kiến trúc</a>
+      <a href="#giai-thich-de-hieu">Hiểu bằng lời</a>
       <a href="#kich-ban">Kịch bản từng bước</a>
       <a href="#giao-thuc">4 giao thức</a>
       <a href="#trang-thai">Trạng thái &amp; dữ liệu</a>
@@ -682,11 +814,42 @@
           <div><strong>Giáo trình:</strong> Bài 1 → Bài 9 (HUTECH)</div>
         </div>
       </div>
+
+      <div class="proto-story" id="protoFlowStory" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 1B. PLAIN-LANGUAGE EXPLANATION -->
+  <section id="giai-thich-de-hieu" class="page-break">
+    <h2 class="sec-title">Hiểu mô hình bằng lời trong 60 giây</h2>
+    <p class="sec-sub">Hình dung CaféFlow giống một quán cà phê ngoài đời: chỉ có <strong>một quầy quản lý trung tâm</strong> giữ sổ gốc, còn khách và nhân viên liên lạc với quầy qua <strong>4 đường dây khác nhau</strong> tùy mục đích.</p>
+
+    <div class="story-box">
+      <div>
+        <p class="story-lead">Hãy coi <strong>chiếc laptop chạy Server</strong> là <strong>bộ phận điều phối duy nhất của quán</strong>. Bên trong nó có đúng một cuốn sổ gốc tên là <code>CafeStore</code> (ghi bàn nào đang ngồi, món nào đang pha, hóa đơn nào đã thu). Nhờ có <strong>khóa <code>synchronized</code></strong>, dù nhiều khách và nhân viên cùng bấm một lúc thì hệ thống vẫn xử lý lần lượt từng người, không ai ghi đè mất đơn của ai.</p>
+        <p class="story-lead">Khi khách dùng điện thoại quét QR gửi một ly cà phê, quầy trung tâm nhận đơn, ghi ngay vào sổ gốc, lưu bản sao an toàn xuống ổ cứng (<code>cafeflow.dat</code>), rồi báo lập tức sang màn hình pha chế và thu ngân.</p>
+        <div class="analogy-list">
+          <div class="analogy-row"><strong style="color:var(--http)">HTTP/1.1 :8080</strong><span>Giống <strong>phiếu gọi món trên trình duyệt</strong>: khách quét QR hoặc nhân viên mở <code>/staff</code> gửi 1 yêu cầu ngắn, Server trả lời xong là ngắt kết nối cho nhẹ máy, không cần cài app.</span></div>
+          <div class="analogy-row"><strong style="color:var(--tcp)">TCP Socket :8888</strong><span>Giống <strong>bộ đàm mở sẵn 2 chiều</strong> giữa Server và máy Pha chế / Thu ngân / Kiosk: đường dây luôn giữ nên hễ có đơn mới hay món xong là báo ngay lập tức.</span></div>
+          <div class="analogy-row"><strong style="color:var(--udp)">UDP Multicast :9876</strong><span>Giống <strong>loa phát thanh trong Wi-Fi quán</strong>: cứ mỗi giây Server tự đọc địa chỉ IP của mình để máy nhân viên mới mở tự tìm thấy Server mà không phải gõ IP bằng tay.</span></div>
+          <div class="analogy-row"><strong style="color:var(--rmi)">Java RMI :1099</strong><span>Giống <strong>cổng làm việc riêng của chủ quán</strong>: cho phép máy Quản lý gọi thẳng các hàm lấy biểu đồ doanh thu, sửa giá món, tạo voucher và đổi tài khoản VietQR.</span></div>
+        </div>
+      </div>
+
+      <div class="speech-box">
+        <h3>Câu nói mẫu 45 giây khi trình bày với giảng viên</h3>
+        <p>“Thưa thầy, CaféFlow dùng một laptop làm máy chủ trung tâm theo mô hình Client–Server đa tuyến bằng Java 21 SE thuần. Toàn bộ 4 giao thức trong giáo trình đều có vai trò rõ ràng: khách quét mã QR và nhân viên dùng Web POS đi qua HTTP/1.1 tự viết trên cổng 8080; các máy Desktop giữ kết nối TCP Socket cổng 8888 để nhận đơn và đẩy trạng thái tức thời; UDP Multicast cổng 9876 giúp các máy tự tìm Server trong mạng Wi-Fi LAN; còn phân hệ Quản lý dùng Java RMI cổng 1099 để lấy báo cáo doanh thu và cấu hình thực đơn, voucher, VietQR. Tất cả đều đi chung vào lõi đồng bộ CafeStore và lưu nguyên tử xuống file cafeflow.dat.”</p>
+        <div class="guard-list">
+          <div><strong>Khóa QR 1 thiết bị:</strong> Giống <em>chìa khóa bàn tạm</em> — ai quét trước cầm chìa; máy khác quét trùng bị chặn <code>HTTP 409</code>. Chưa đặt mà bỏ đi quá 5 phút thì tự trả chìa.</div>
+          <div><strong>Chống gửi trùng (Idempotency):</strong> Giống <em>số thứ tự trên phiếu</em> — rớt mạng gửi lại đúng số cũ thì chỉ báo lại kết quả cũ, không pha thêm ly thứ hai.</div>
+          <div><strong>Chốt giá &amp; lưu an toàn:</strong> Giá món khóa cứng ngay lúc đặt để mai tăng giá không sửa hóa đơn cũ; ghi ra tệp nháp <code>.tmp</code> rồi mới tráo vào sổ chính để mất điện không hỏng dữ liệu.</div>
+        </div>
+      </div>
     </div>
   </section>
 
   <!-- 2. STEP-BY-STEP INTERACTIVE SCENARIOS -->
-  <section id="kich-ban" class="page-break">
+  <section id="kich-ban">
     <h2 class="sec-title">2. Kịch bản chạy thật từng bước</h2>
     <p class="sec-sub">Chọn một tình huống thực tế rồi bấm từng bước để nắm rõ luồng dữ liệu đi qua những lớp Java nào.</p>
 
@@ -1034,6 +1197,80 @@ const NODE_INFO = {
   }
 };
 
+const PROTO_FLOWS = {
+  http: {
+    tone: 'http',
+    title: 'Luồng xử lý bằng lời — HTTP/1.1 tự viết (cổng 8080)',
+    analogy: 'Ví von đời thường: giống khách cầm phiếu gọi món đưa cho quầy, nhận kết quả xong là rời đi ngay — mỗi lần gửi mở 1 kết nối ngắn, trả lời xong là đóng cho nhẹ máy, không cần cài ứng dụng.',
+    steps: [
+      'Điện thoại khách quét mã QR (<code>/q/B01?k=&lt;qrToken&gt;</code>) hoặc nhân viên mở <code>/staff</code> trên trình duyệt, rồi gửi 1 yêu cầu HTTP/1.1 kèm tiêu đề xác thực (<code>X-Guest-Token</code> / <code>X-Auth-Token</code>) và dữ liệu JSON tới cổng <code>8080</code>.',
+      '<code>HttpSocketServer</code> đón kết nối mới, tạo ngay 1 luồng ngắn hạn (<code>HTTP-Worker</code>), tự đọc từng dòng header, query string và giải mã thân JSON bằng <code>SimpleJson</code>.',
+      'Server định tuyến đường dẫn (VD: <code>/api/customer/join</code>, <code>/api/customer/order</code>, <code>/api/vietqr.svg</code>, <code>/api/staff/process-payment</code>) rồi gọi vào lõi <code>CafeStore</code> có <code>synchronized</code> để kiểm tra khóa QR, quyền RBAC, giá món và chống gửi trùng <code>Idempotency</code>.',
+      'Nếu thao tác làm thay đổi dữ liệu (đặt đơn, chuyển bàn, thanh toán...), Server lập tức nhờ <code>TcpServerEngine</code> bắn <strong>TCP Push &amp; xung Multicast</strong> để các máy Desktop cập nhật ngay — dù đơn gửi từ đường Web.',
+      'Server trả về HTML / ảnh SVG / JSON UTF-8 (hoặc mã lỗi chuẩn <code>401/403/404/409</code>) rồi <strong>đóng socket ngay</strong> (đúng mục 5.3 giáo trình). Phía trình duyệt tự hỏi lại mỗi <code>2.5 giây</code> (polling) để lấy trạng thái mới nhất.'
+    ],
+    pitch: 'Cách nói ngắn với thầy: “Đường HTTP cổng 8080 tụi em tự viết trên ServerSocket để điện thoại quét QR và máy nhân viên mở Web POS không cần cài app; mỗi yêu cầu xử lý xong là đóng kết nối, đồng thời vẫn đồng bộ tức thời sang Desktop.”'
+  },
+  tcp: {
+    tone: 'tcp',
+    title: 'Luồng xử lý bằng lời — TCP Object Socket (cổng 8888)',
+    analogy: 'Ví von đời thường: giống bộ đàm mở sẵn hai chiều giữa Laptop Server và các máy Desktop (Phục vụ, Pha chế, Thu ngân, Kiosk) — kết nối luôn giữ nên hễ có đơn mới hay món xong là báo ngay tức thì.',
+    steps: [
+      'Khi App Desktop mở kết nối tới cổng <code>8888</code>, cả hai phía luôn tạo và <code>flush()</code> <code>ObjectOutputStream</code> trước <code>ObjectInputStream</code> để tránh treo bắt tay stream.',
+      '<code>TcpServerEngine</code> gọi <code>accept()</code> và sinh 1 <code>ClientHandlerThread</code> riêng cho từng máy; phía Client chạy 1 <code>ReaderThread</code> nền để nghe gói tin song song.',
+      'Khi nhân viên bấm thao tác (trong 24 <code>ActionType</code>), <code>CafeNetworkClient</code> đóng gói <code>RequestPacket</code> kèm <code>correlationId</code> (để khớp phản hồi) + <code>requestId</code> (chống trùng), gửi đi rồi tạm chờ bằng <code>wait()</code>.',
+      'Server gọi <code>CafeStore</code> xử lý, khóa <code>writeLock</code> để không trộn khung dữ liệu, gọi <code>oos.reset()</code> để không gửi cache cũ rồi trả <code>ResponsePacket</code>. Phía Client nhận được thì gọi <code>notifyAll()</code> đánh thức hàm gửi.',
+      'Đồng thời, Server phát <code>PushEventPacket</code> sang <strong>mọi máy đã xác thực</strong> (kèm gói riêng cho bàn Kiosk nếu có). Nếu lỡ rớt mạng, Client tự giữ <code>authToken</code>, kết nối lại và gửi <code>SYNC_STATE</code> để kéo dữ liệu mới nhất.'
+    ],
+    pitch: 'Cách nói ngắn với thầy: “Đường TCP cổng 8888 giữ kết nối song công liên tục, mỗi client 1 thread riêng, gửi gói đối tượng Serializable; tụi em xử lý đồng bộ bằng writeLock, oos.reset(), correlationId với wait()/notifyAll() và đẩy Push tức thời.”'
+  },
+  udp: {
+    tone: 'udp',
+    title: 'Luồng xử lý bằng lời — UDP Multicast (239.255.10.10:9876)',
+    analogy: 'Ví von đời thường: giống loa phát thanh trong phạm vi Wi-Fi quán — Server không cần biết ai đang nghe, cứ mỗi giây tự đọc IP của mình để máy mới bật tự dò ra mà không phải gõ IP bằng tay.',
+    steps: [
+      'Khi khởi động, <code>MulticastBroadcaster</code> mở <code>MulticastSocket</code>, đặt <code>setTimeToLive(1)</code> để gói tin chỉ nằm trong LAN nội bộ quán, rồi tham gia nhóm <code>239.255.10.10:9876</code>.',
+      'Một luồng nền (<code>UDP-Multicast-Beacon</code>) lặp lại mỗi 1 giây, gửi <code>DatagramPacket</code> chứa chuỗi định danh: <code>CAFEFLOW_SERVER|IP|tcpPort|rmiPort|CaféFlow Coffee House</code>.',
+      'Ở màn hình đăng nhập, khi nhân viên bấm <strong>Tìm Server LAN</strong>, <code>MulticastDiscoveryClient</code> gọi <code>joinGroup()</code>, đợi bắt 1 gói beacon, tách chuỗi theo dấu <code>|</code> lấy IP/cổng, gọi <code>leaveGroup()</code> rồi tự điền vào form.',
+      'Mỗi khi có đơn mới, đổi trạng thái hoặc thanh toán, Server phát thêm xung thông báo 1-nhiều dạng <code>CAFEFLOW_EVENT|loại|stateVersion</code> tới cả nhóm.',
+      'Vì UDP không đảm bảo nhận đủ gói, hệ thống <strong>không</strong> dùng UDP để đặt món hay thu tiền — phần đó giao hoàn toàn cho TCP/HTTP có chống gửi trùng.'
+    ],
+    pitch: 'Cách nói ngắn với thầy: “UDP Multicast cổng 9876 với TTL=1 giúp các máy trong Wi-Fi tự tìm thấy IP Server và nhận xung thông báo 1-nhiều; còn dữ liệu nghiệp vụ cần tin cậy như đơn hàng và thanh toán tụi em chạy trên TCP.”'
+  },
+  rmi: {
+    tone: 'rmi',
+    title: 'Luồng xử lý bằng lời — Java RMI (cổng 1099)',
+    analogy: 'Ví von đời thường: giống cổng làm việc riêng cho chủ quán — máy Quản lý đứng từ xa nhưng gọi thẳng các hàm quản trị trên Server như đang gọi hàm ngay trong cùng một máy.',
+    steps: [
+      'Khi Server khởi động, <code>CafeAdminRemoteImpl</code> (kế thừa <code>UnicastRemoteObject</code>) tự nhúng <code>LocateRegistry.createRegistry(1099)</code> rồi đăng ký tên dịch vụ <code>CafeAdminService</code> bằng <code>Naming.rebind(...)</code>.',
+      'Khi Quản lý mở tab Quản lý trên App Desktop, <code>CafeRmiClient</code> gọi <code>Naming.lookup("rmi://&lt;host&gt;:1099/CafeAdminService")</code> để nhận về đối tượng đại diện (<strong>Stub</strong>) của interface <code>CafeAdminRemote</code>.',
+      'Client gọi thẳng 1 trong 10 phương thức từ xa (VD: <code>getDashboardReport</code>, <code>saveMenuItem</code>, <code>saveVoucher</code>, <code>saveBankConfig</code>, <code>getAuditLogs</code>) và luôn truyền kèm <code>authToken</code>.',
+      'Phía Server xác thực quyền <code>Role.MANAGER</code> trong <code>CafeStore</code> (nếu Phục vụ hay Thu ngân cố gọi sẽ bị chặn ngay), tính toán số liệu thực nhận rồi trả đối tượng <code>Serializable</code> về máy Quản lý vẽ biểu đồ Java2D.',
+      'Sau mọi thao tác làm đổi dữ liệu chung (bật/tắt món, sửa giá, tạo voucher, đổi STK VietQR), <code>CafeAdminRemoteImpl</code> gọi ngay <code>tcpServer.broadcastStateUpdate(...)</code> để toàn quán thấy thay đổi tức thời.'
+    ],
+    pitch: 'Cách nói ngắn với thầy: “Phân hệ Quản lý tụi em tách sang Java RMI cổng 1099 với interface Remote gồm 10 phương thức có kiểm tra quyền phía Server; sửa thực đơn hay voucher qua RMI xong Server tự phát TCP Push cập nhật cho toàn bộ quầy.”'
+  }
+};
+
+function renderProtoStory(proto) {
+  const box = document.getElementById('protoFlowStory');
+  const data = PROTO_FLOWS[proto];
+  if (!data) {
+    box.className = 'proto-story';
+    box.innerHTML = '';
+    return;
+  }
+  box.dataset.tone = data.tone;
+  box.className = 'proto-story open';
+  box.innerHTML =
+    `<div class="ps-head"><h4>${data.title}</h4><button class="ps-close" onclick="filterProto('all')">Đóng giải thích</button></div>` +
+    `<p class="ps-analogy">${data.analogy}</p>` +
+    `<ol class="ps-steps">` +
+      data.steps.map((s, i) => `<li><span class="ps-num">${i + 1}</span><span>${s}</span></li>`).join('') +
+    `</ol>` +
+    `<p class="ps-pitch"><strong>${data.pitch}</strong></p>`;
+}
+
 function filterProto(proto) {
   document.querySelectorAll('#ban-do .pill').forEach(b => b.classList.toggle('active', b.dataset.proto === proto));
   document.querySelectorAll('.node').forEach(n => {
@@ -1044,6 +1281,7 @@ function filterProto(proto) {
   document.querySelectorAll('.edge').forEach(e => {
     e.classList.toggle('dim', proto !== 'all' && e.dataset.proto !== proto);
   });
+  renderProtoStory(proto);
   if (proto === 'http') selectNode('srv-http', true);
   else if (proto === 'tcp') selectNode('srv-tcp', true);
   else if (proto === 'udp') selectNode('srv-udp', true);
@@ -1070,6 +1308,12 @@ function selectNode(id, keepFilter) {
     '<div><strong>Tệp:</strong> <code>' + info.file + '</code></div>' +
     '<div><strong>Cổng:</strong> <code>' + info.port + '</code></div>' +
     '<div><strong>Bài học:</strong> ' + info.lesson + '</div>';
+  if (!keepFilter) {
+    const nodeEl = document.querySelector('.node[data-id="' + id + '"]');
+    if (nodeEl && PROTO_FLOWS[nodeEl.dataset.proto]) {
+      renderProtoStory(nodeEl.dataset.proto);
+    }
+  }
 }
 
 const SCENARIOS = {
@@ -1238,6 +1482,11 @@ document.getElementById('printScenarios').innerHTML = Object.entries(SCENARIOS).
 
 renderScenario();
 renderFiles();
+
+const initProto = new URLSearchParams(window.location.search).get('proto');
+if (initProto && PROTO_FLOWS[initProto]) {
+  filterProto(initProto);
+}
 </script>
 </body>
 </html>
